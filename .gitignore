@@ -1,0 +1,22 @@
+# Secrets — never commit keys or tokens
+.env
+.env.*
+*.key
+*.pem
+*secret*
+*token*.txt
+
+# Local / OS
+.DS_Store
+node_modules/
+dist/
+
+# Space runtime / build artifacts
+app.db
+app.db-shm
+app.db-wal
+audits/
+.harness/
+.space-build*/
+.bun-cache/
+.tsbuildinfo*

@@ -1,0 +1,135 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-alt: #f4f4f5;
+  --text: #09090b;
+  --dim: #71717a;
+  --border: #e4e4e7;
+  --accent: #09090b;
+  --on-accent: #fafafa;
+  --radius: 20px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-alt);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #09090b;
+    --surface: #131316;
+    --surface-alt: #1c1c1f;
+    --text: #fafafa;
+    --dim: #a1a1aa;
+    --border: #27272a;
+    --accent: #fafafa;
+    --on-accent: #09090b;
+  }
+}
+
+body {
+  font-family: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+}
+
+/* 所有弹窗统一：遮罩背景模糊 + 半透明暗色，面板轻微缩放/淡入。
+   不支持 backdrop-filter 的浏览器自动降级为半透明背景。 */
+@keyframes modal-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modal-panel-in {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.modal-overlay {
+  -webkit-backdrop-filter: blur(10px);
+  animation: modal-overlay-in 180ms ease-out;
+}
+.modal-panel {
+  animation: modal-panel-in 200ms ease-out;
+}
+
+/* 顶部提示（toast）：从视口顶部居中滑入。 */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.toast-panel {
+  animation: toast-in 220ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay, .modal-panel, .toast-panel { animation: none; }
+}
+
+/* 输入框焦点：去掉生硬默认 outline，细边框渐变为主色调 + 低透明度柔和外发光。
+   用语义变量混色，黑白两套主题自动适配（shadcn 风格）。 */
+.soft-focus,
+.soft-focus-within {
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+.soft-focus:focus,
+.soft-focus-within:focus-within {
+  outline: none;
+  border-color: color-mix(in srgb, var(--text) 42%, var(--border));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.soft-focus::placeholder {
+  transition: opacity 180ms ease;
+}
+.soft-focus:focus::placeholder {
+  opacity: 0.55;
+}
+/* 搜索框：图标随 focus 变为主色，placeholder 同步变淡。 */
+.search-shell .search-icon {
+  transition: color 180ms ease;
+}
+.search-shell:focus-within .search-icon {
+  color: var(--text);
+}
+.search-shell input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.search-shell input::placeholder {
+  transition: opacity 180ms ease;
+}
+.search-shell:focus-within input::placeholder {
+  opacity: 0.55;
+}
+/* 按钮键盘焦点：柔和描边，不用默认 outline。 */
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--text) 35%, transparent);
+  outline-offset: 2px;
+}
