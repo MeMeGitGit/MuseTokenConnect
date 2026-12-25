@@ -2,6 +2,8 @@
 
 在 Muse 里用 API Token 连接服务，替代 OAuth 全账号授权。只填一次 token，Agent 即可安全执行，token 值 Agent 永远看不到。
 
+[English](README.en.md)
+
 ![Muse_Token_Connect Space](docs/screenshot.png)
 
 *截图为顶部区域裁切，连接卡片含个人数据未展示。*
