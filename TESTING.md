@@ -176,3 +176,17 @@ Space 在 Muse 内运行，`@hatch/space-sdk` 与 `lucide-react` 是平台提供
 - [ ] 非所有者访客调用任何 action 都被拒绝
 - [ ] 扫描接口响应与仓库：无 token 值、无指纹、已认证连接无认证链接
       残留、无个人数据
+
+
+**审核修正回归（幂等 / 并发 / 降级恢复）**
+
+- [ ] 同名+服务+目标重复 `createConnection` → 返回同一 id，只有一条记录与一条验证待办
+- [ ] 重复 `setAuthLink` 同一链接 → 不重复记执行记录
+- [ ] `markExecutable` 同证据重复调用 → 只记一条验证成功记录；占位域名（example.com）或身份只有「与登记一致」→ 拒绝
+- [ ] 未认证连接 `reportTokenHealth healthy` → 拒绝，提示走 `markExecutable`
+- [ ] `markPendingVerification` 重复降级同说明 → 只记一条；认证链接被清，页面显示「已存储 · 待验证」无填写入口
+- [ ] 健康 `invalid` 重复上报同说明 → 只记一条；随后 `healthy` 带证据 → 恢复可执行
+- [ ] `completeOp` 关闭验证待办报失败且不给新状态 → 自动生成新验证待办，队列不丢
+- [ ] `updateConnectionStatus invalid` 后同步新链接，再重复标 `invalid` → 新链接不被清掉
+- [ ] 并发 `markExecutable` 与 `markPendingVerification` → 只有一个成功，另一个报并发更新重试
+- [ ] `addExecutionRecord` 指向不存在的连接 → 拒绝；同 `executedAt` 完全相同记录重复上报 → 返回同一 id

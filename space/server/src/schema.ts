@@ -25,7 +25,12 @@ export const connections = sqliteTable("connections", {
   // 填 token 完成认证存储（token 密文存平台安全凭证库，绝不存本数据库）。
   // 完成并实测后由 markExecutable 清空。
   authLink: text("auth_link").notNull().default(""),
-  // 是否已可由 MM 直接执行：认证存储完成且 MM 实测调用成功后才标记。
+  // token 是否已填入并存入平台安全凭证库（只记布尔，不含 token 值）。
+  // 已存储但验证证据不足（如后端未开、只拿到网站首页 200）时为 1 且
+  // executable=0，页面显示「已存储 · 待验证」，不误导用户重填。
+  tokenStored: integer("token_stored").notNull().default(0),
+  // 是否已可由 MM 直接执行：MM 按验证成功标准实测通过后才标记
+  // （验证端点 + JSON 响应 + 身份/权限核对，证据写入执行记录）。
   executable: integer("executable").notNull().default(0),
   executableAt: integer("executable_at", { mode: "timestamp_ms" }),
   // token 健康状态：MM 实测/健康检查后经 reportTokenHealth 同步；

@@ -20,6 +20,28 @@ Three steps, enter the token once:
 2. **Authenticate** — open the platform auth page from the card and enter the full token. It is stored sealed in the platform credential vault; the Space stores no token.
 3. **Verify** — the agent makes a real test call with the stored token. Success marks the connection verified and writes an execution record; failure records the real error.
 
+```mermaid
+flowchart LR
+  A["1 Register<br/>(no token)"] --> B["2 Agent syncs auth link"]
+  B --> C["3 Enter token once<br/>(platform vault)"]
+  C --> D{"Agent live verification"}
+  D -->|"all criteria + evidence"| E["Verified<br/>agent executes directly"]
+  D -->|"insufficient evidence"| F["Stored · awaiting verification<br/>(do not re-enter)"]
+  D -->|"token invalid"| G["Failed<br/>new link, re-enter once"]
+  F --> D
+  G --> B
+  E -->|"health check invalid"| H["Paused · replace token"]
+  H --> B
+```
+
+**Verification standard (enforced server-side):** marking verified requires
+(1) calling the preset verification endpoint, not the website homepage;
+(2) a JSON API response, not HTML (a homepage 200 is not success);
+(3) identity/permissions matching the registration — with all evidence
+written into the note, or the mark is rejected. Insufficient evidence
+downgrades to "Stored · awaiting verification"; the user is never asked to
+re-enter the token. See `space/PROJECT.md`.
+
 After that, just assign tasks in chat. The agent calls the API directly and syncs results to the Space.
 
 ## Features
@@ -35,6 +57,7 @@ After that, just assign tasks in chat. The agent calls the API directly and sync
 - Automatic verification queue: pending connections show "Waiting for MM verification" with waiting time; verification closes the queue item automatically
 - Token health check: healthy/invalid/unknown with last-checked time; an invalid token is downgraded (execution paused) with a replace prompt
 - Service presets when adding a connection (GitHub / OpenRouter / Notion / Stripe / self-hosted X-API-Key / custom) with per-platform required headers, permission-granularity hints, and suggested verification endpoints
+- Idempotent syncs: repeated registration, link/snapshot/official syncs, marks, and reports never create duplicate records or queue items; concurrent state changes are guarded by optimistic locking
 - Testing checklist and CI: see [TESTING.md](TESTING.md)
 
 ## Security

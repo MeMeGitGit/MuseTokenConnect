@@ -57,6 +57,13 @@
       "when": 1798210747496,
       "tag": "0008_add_token_health_check",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798211644432,
+      "tag": "0009_add_token_stored_flag",
+      "breakpoints": true
     }
   ]
 }

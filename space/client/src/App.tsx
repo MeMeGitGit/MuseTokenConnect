@@ -116,6 +116,7 @@ const en = {
   statusInvalid: "Failed · re-authenticate",
   statusAwaitingToken: "Awaiting token",
   statusAwaitingLink: "Awaiting MM auth link",
+  statusStoredAwaitingVerify: "Stored · awaiting verification",
   stepsAria: "Connection progress",
   stepRegister: "Register",
   stepEnterToken: "Authenticate",
@@ -224,6 +225,8 @@ const en = {
   viewHintEnter:
     "Tap “Authenticate” on the card, enter your token once, then tell MM to verify.",
   viewHintWaiting: "Waiting for MM to sync the auth link.",
+  viewHintStoredVerify:
+    "Token stored. MM verifies it against the service endpoint before marking it verified — no need to enter it again.",
   lockedVerified:
     "Verified and locked: name, permissions, and notes can be updated; everything else is read-only. Use “Replace” on the card to swap the token.",
   lockedUnverified:
@@ -303,6 +306,7 @@ const zh: typeof en = {
   statusInvalid: "验证未通过 · 待重新认证",
   statusAwaitingToken: "待填写 token 完成认证",
   statusAwaitingLink: "待 MM 同步认证链接",
+  statusStoredAwaitingVerify: "已存储 · 待验证",
   stepsAria: "对接进度",
   stepRegister: "登记信息",
   stepEnterToken: "填写 token 完成认证",
@@ -406,6 +410,7 @@ const zh: typeof en = {
   viewTitle: (name) => `预览 · ${name}`,
   viewHintEnter: "点卡片上的「填写 token 完成认证」填一次 token，填完告诉 MM 验证",
   viewHintWaiting: "等待 MM 同步认证链接",
+  viewHintStoredVerify: "token 已存储，等待 MM 按验证标准实测通过后标记已认证，无需重新填写。",
   lockedVerified: "已认证锁定：名称、权限说明、备注可更新，其余只读。更换 token 走卡片上的「更换 token」",
   lockedUnverified: "已认证锁定：名称、权限说明、备注可更新，其余只读",
   statusLabel: "状态",
@@ -461,10 +466,48 @@ const SERVER_ERROR_EN: Record<string, string> = {
   "同步官方连接失败，请重试": "Could not sync the official connection. Please try again",
   "保存清单快照失败，请重试": "Could not save the file list snapshot. Please try again",
   "同步执行记录失败，请重试": "Could not sync the execution record. Please try again",
+  "认证链接不是有效地址": "The auth link is not a valid URL",
+  "认证链接必须是 https 地址": "The auth link must be an https URL",
+  "认证链接必须是平台凭证服务（agent.meta.ai 或 muse.ai 域名）的地址":
+    "The auth link must be on the platform credential service (agent.meta.ai or muse.ai)",
+  "这条连接处于待删除状态，不能同步认证链接":
+    "This connection is pending deletion; no auth link can be synced",
+  "这条连接已认证，无需再同步认证链接；更换 token 后再同步":
+    "This connection is already verified; sync a new link only after starting a token replacement",
+  "这条连接处于待删除状态，不能标记为已认证":
+    "This connection is pending deletion and cannot be marked verified",
+  "这条连接处于待删除状态，不能降级为待验证":
+    "This connection is pending deletion and cannot be downgraded to awaiting verification",
+  "这条连接处于待删除状态，不能同步健康状态":
+    "This connection is pending deletion; health status cannot be synced",
+  "这条连接尚未认证，健康检查 healthy 不能代替首次验证；请经 markExecutable 标记已认证（note 须含验证证据）":
+    "This connection is not verified yet — a healthy report cannot replace first verification; use markExecutable with evidence",
+  "这条连接尚未认证，不能同步执行结果；请先完成认证并 markExecutable":
+    "This connection is not verified yet; finish authentication and markExecutable first",
+  "这条待执行操作不存在": "This pending operation no longer exists",
+  "这条操作已处理过，不重复执行": "This operation was already handled and will not run again",
+  "已认证状态只能经 markExecutable 进入（MM 按验证成功标准实测通过并在 note 写明验证证据后标记）":
+    "Verified status can only be entered via markExecutable, after a live test with evidence in the note",
+  "验证成功请经 markExecutable 标记可执行（note 须含验证证据，会自动关闭验证队列待办），不要直接关闭待办":
+    "Mark verification success via markExecutable (evidence required); do not close the queue item directly",
+  "连接日期格式应为 YYYY-MM-DD": "Connected date must be YYYY-MM-DD",
+  "这条连接的状态刚被并发更新，请重新读取后再重试":
+    "This connection was just updated concurrently — reload and try again",
 };
+const SERVER_ERROR_EN_PREFIX: Array<[string, string]> = [
+  [
+    "缺少验证证据",
+    "Missing verification evidence — verification requires: 1) the preset verification endpoint (not the homepage); 2) a JSON API response (not HTML); 3) identity/permissions matching the registration. Put the evidence in the note.",
+  ],
+];
 function translateServerError(message: string, lang: Lang): string {
   if (lang === "zh") return message;
-  return SERVER_ERROR_EN[message] ?? message;
+  const exact = SERVER_ERROR_EN[message];
+  if (exact) return exact;
+  for (const [prefix, translated] of SERVER_ERROR_EN_PREFIX) {
+    if (message.startsWith(prefix)) return translated;
+  }
+  return message;
 }
 
 const STATUS_STYLE: Record<Status, string> = {
@@ -480,10 +523,12 @@ const STATUS_STYLE: Record<Status, string> = {
 
 /** 卡片/详情的状态文案：明确当前卡在哪一步、用户下一步做什么，不含糊。 */
 function statusLabelOf(c: Connection, t: Strings): string {
+  if (c.status === "pending_delete") return t.statusPendingDelete;
   if (c.healthStatus === "invalid") return t.statusTokenInvalid;
   if (c.executable) return t.statusVerified;
-  if (c.status === "pending_delete") return t.statusPendingDelete;
   if (c.status === "invalid") return t.statusInvalid;
+  // token 已存储但验证证据不足（如后端未开）：待验证，不让用户重填。
+  if (c.tokenStored && !c.authLink) return t.statusStoredAwaitingVerify;
   // registered 是历史记录，同样只差填 token 完成认证。
   if (c.status === "registered" || c.authLink) return t.statusAwaitingToken;
   return t.statusAwaitingLink;
@@ -506,10 +551,11 @@ function statusStyleOf(c: Connection): string {
 function ConnectionSteps({ connection }: { connection: Connection }) {
   const { t } = useLang();
   const executable = connection.executable;
+  const stored = executable || connection.tokenStored;
   const steps = [
     { label: t.stepRegister, state: "done" },
-    { label: t.stepEnterToken, state: executable ? "done" : "current" },
-    { label: t.stepVerify, state: executable ? "done" : "todo" },
+    { label: t.stepEnterToken, state: stored ? "done" : "current" },
+    { label: t.stepVerify, state: executable ? "done" : stored ? "current" : "todo" },
   ] as const;
   return (
     <ol aria-label={t.stepsAria} className="flex flex-wrap items-center gap-x-1 gap-y-1 text-[11px] leading-none">
@@ -952,9 +998,10 @@ export function App() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return connections.filter((c) => {
-      if (statusFilter === "pending_auth" && (c.executable || c.status === "invalid" || c.status === "pending_delete")) return false;
+      const isInvalid = c.status === "invalid" || c.healthStatus === "invalid";
+      if (statusFilter === "pending_auth" && (c.executable || isInvalid || c.status === "pending_delete")) return false;
       if (statusFilter === "executable" && !c.executable) return false;
-      if (statusFilter === "invalid" && c.status !== "invalid") return false;
+      if (statusFilter === "invalid" && !isInvalid) return false;
       if (statusFilter === "pending_delete" && c.status !== "pending_delete") return false;
       if (!q) return true;
       return [c.name, c.service, c.target, c.permissionNote, c.note]
@@ -979,7 +1026,11 @@ export function App() {
   const records = recordsQuery.data?.records ?? [];
   const executableCount = connections.filter((c) => c.executable).length;
   const pendingAuthCount = connections.filter(
-    (c) => !c.executable && c.status !== "pending_delete",
+    (c) =>
+      !c.executable &&
+      c.status !== "pending_delete" &&
+      c.status !== "invalid" &&
+      c.healthStatus !== "invalid",
   ).length;
 
   // 成功提示自动消失；失败提示保留到手动关闭，方便看清原因。
@@ -1282,7 +1333,9 @@ export function App() {
                   </dl>
 
                   <div className="mt-3 space-y-1.5">
-                    {!c.executable && c.status !== "pending_delete" && (
+                    {!c.executable &&
+                      c.status !== "pending_delete" &&
+                      (c.tokenStored || c.authLink) && (
                       <p className="flex items-center gap-1.5 text-sm leading-relaxed text-amber-700 dark:text-amber-300">
                         <Clock size={14} className="shrink-0" />
                         {t.waitingVerify(
@@ -1327,7 +1380,9 @@ export function App() {
                       </button>
                     ) : (
                       <>
-                        {!c.executable && <AuthKeyButton connection={c} />}
+                        {!c.executable && !(c.tokenStored && !c.authLink) && (
+                          <AuthKeyButton connection={c} />
+                        )}
                         {canViewRepoFiles(c) && (
                           <button
                             type="button"
@@ -2246,7 +2301,9 @@ function ViewDetail({
     ...(connection.lastCheckedAt
       ? [{ label: t.lastCheckedLabel, value: formatTime(connection.lastCheckedAt, lang) }]
       : []),
-    ...(!connection.executable && connection.status !== "pending_delete"
+    ...(!connection.executable &&
+    connection.status !== "pending_delete" &&
+    (connection.tokenStored || connection.authLink)
       ? [
           {
             label: t.waitingVerifyLabel,
@@ -2270,7 +2327,11 @@ function ViewDetail({
         </div>
         {!connection.executable && connection.status !== "pending_delete" && (
           <p className="mt-2.5 text-center text-sm leading-relaxed text-[var(--dim)]">
-            {connection.authLink ? t.viewHintEnter : t.viewHintWaiting}
+            {connection.authLink
+              ? t.viewHintEnter
+              : connection.tokenStored
+                ? t.viewHintStoredVerify
+                : t.viewHintWaiting}
           </p>
         )}
         {connection.status === "registered" && (

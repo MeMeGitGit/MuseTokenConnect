@@ -9,6 +9,16 @@
 //    标记可执行并自动关闭验证待办，之后 MM 可随时直接执行、结果同步回 Space，
 //    用户不用再填 token。验证失败 MM 经 updateConnectionStatus
 //    标「验证未通过」并同步新链接，用户重新填一次。
+// 验证成功标准（写死，markExecutable / 健康检查 healthy 强制校验证据，
+// 缺证据拒绝标记；详见 PROJECT.md「验证标准」）：
+//    1. 调用预设/登记的验证端点（如 GitHub GET /user），不是网站首页；
+//    2. 响应为 API 格式 JSON，不是 HTML 网页（首页 200 不算成功）；
+//    3. 返回的身份/权限与登记信息一致。
+//    证据格式（note 必填）：「验证证据：端点 GET https://api.github.com/user；
+//    状态 200；格式 JSON；身份 <账号>，与登记一致」。
+//    token 已存储但证据不足（后端未开、端点不存在等）经
+//    markPendingVerification 降级为「已存储 · 待验证」，health=unknown，
+//    不得标已认证、不得让用户重填 token。
 // token 健康检查：MM 实测后经 reportTokenHealth 同步 healthy/invalid/unknown
 // 与检查时间；invalid 时降级暂停可执行并提示更换。
 // 安全边界：Space 绝不接收、绝不保存完整 token 或其片段；只存元数据与执行记录。
@@ -38,6 +48,7 @@ const connectionShape = z.object({
   status: statusSchema,
   note: z.string(),
   authLink: z.string(),
+  tokenStored: z.boolean(),
   executable: z.boolean(),
   executableAt: z.string().nullable(),
   healthStatus: healthSchema,
@@ -67,6 +78,7 @@ function toConnection(
     status: row.status,
     note: row.note,
     authLink: row.authLink,
+    tokenStored: row.tokenStored !== 0,
     executable: row.executable !== 0,
     executableAt: row.executableAt ? row.executableAt.toISOString() : null,
     healthStatus: row.healthStatus,
@@ -112,6 +124,80 @@ function requireOwner(ctx: Ctx) {
 }
 
 /**
+ * 验证成功标准（写死）：标记可执行 / 健康 healthy 前，note 必须包含
+ * 可核查的验证证据，缺任何一项拒绝标记——防止拿网站首页 200 当成功。
+ *   1. 端点：调用预设/登记的验证端点（方法 + 路径或完整 URL），
+ *      路径不能是网站首页「/」；
+ *   2. 状态与格式：响应状态为 2xx，且明确为 JSON（非 HTML 网页）；
+ *   3. 身份/权限：写明核对结果（账号/权限范围与登记信息一致）。
+ * 标准格式：「验证证据：端点 GET https://api.github.com/user；状态 200；
+ * 格式 JSON；身份 <账号>，与登记一致」。英文标签
+ * endpoint/status/format/identity|permission 同样接受。
+ */
+const EVIDENCE_TEMPLATE =
+  "验证证据：端点 GET https://api.github.com/user；状态 200；格式 JSON；身份 <账号/权限核对结果>，与登记一致";
+
+function requireVerificationEvidence(note: string) {
+  const fail = (missing: string): never => {
+    throw new Error(
+      `缺少验证证据（${missing}），拒绝标记成功。验证成功标准：1 调用预设验证端点（非网站首页）；2 响应为 JSON 非 HTML 网页；3 身份/权限与登记一致。note 请按此格式填写：${EVIDENCE_TEMPLATE}`,
+    );
+  };
+  const text = note.trim();
+  if (!text) fail("note 为空");
+  // 按中英文分号/换行切段，逐段找带标签的证据项。
+  const segments = text.split(/[；;\n]+/).map((s) => s.trim()).filter(Boolean);
+  const findSegment = (labels: RegExp) => segments.find((s) => labels.test(s)) ?? "";
+
+  const endpointSegment = findSegment(/端点|endpoint/i);
+  const endpointMatch = endpointSegment.match(
+    /\b(GET|POST|PUT|PATCH|DELETE|HEAD)\s+(\S+)/i,
+  );
+  if (!endpointMatch) fail("验证端点（方法 + 路径/URL）");
+  const endpointTarget = (endpointMatch?.[2] ?? "").replace(/[，。,]+$/, "");
+  let endpointPath = endpointTarget;
+  try {
+    endpointPath = new URL(endpointTarget).pathname;
+  } catch {
+    // 路径形式（如 /user）：去掉查询串后判断。
+    endpointPath = endpointTarget.split(/[?#]/)[0] ?? "";
+  }
+  if (!endpointPath || endpointPath === "/") {
+    fail("验证端点不能是网站首页");
+  }
+  if (/example\.(com|org|net)/i.test(endpointTarget) || /<[^>]+>/.test(endpointTarget)) {
+    fail("验证端点不能是占位地址");
+  }
+
+  const statusSegment = findSegment(/状态|status/i);
+  const statusMatch = statusSegment.match(/\b([1-5]\d{2})\b/);
+  if (!statusMatch) fail("响应状态码");
+  const statusCode = Number(statusMatch?.[1]);
+  if (statusCode < 200 || statusCode > 299) {
+    fail(`响应状态 ${statusCode} 不是成功状态`);
+  }
+
+  if (!/\bjson\b/i.test(text)) fail("响应格式 JSON（非 HTML 网页）");
+  if (
+    /html|网页首页|网站首页/i.test(text) &&
+    !/(非|不是|not)\s*(html|网页首页|网站首页)/i.test(text)
+  ) {
+    fail("响应是 HTML 网页，不是 API 响应");
+  }
+
+  const identitySegment = findSegment(/身份|权限|identity|permission/i);
+  const identityValue = identitySegment
+    .replace(/^.*?(身份|权限|identity|permission)\s*[:：]?\s*/i, "")
+    .trim();
+  // 只写「与登记一致」不算核对结果，必须写明核对到的账号/权限本身。
+  const identityCore = identityValue
+    .replace(/与登记(信息)?一致/g, "")
+    .replace(/matches? the registration/gi, "")
+    .replace(/[，。,;；、\s]/g, "");
+  if (identityCore.length < 2) fail("身份/权限核对结果（须写明账号/权限本身）");
+}
+
+/**
  * 自动验证队列：连接进入待验证状态时生成一条 verify_connection 待办，
  * MM 经 listPendingOps 读取处理；已有待处理验证待办时不重复生成，
  * 等待时长从首次进入队列起算。验证通过（markExecutable）自动关闭。
@@ -136,10 +222,113 @@ async function ensureVerifyOp(ctx: Ctx, connection: ConnectionRow) {
       connectionName: connection.name,
       service: connection.service,
       target: connection.target,
-      task: "用户填 token 完成认证后，用已存 token 实测调用验证；成功经 markExecutable 标记可执行（自动关闭本待办），失败经 updateConnectionStatus 标验证未通过并同步新链接",
+      task: "用户填 token 完成认证后，用已存 token 按验证成功标准实测：1 调用预设验证端点（非网站首页）；2 响应为 JSON 非 HTML；3 身份/权限与登记一致。三条全过才经 markExecutable 标记可执行，note 必须写验证证据（端点/状态/格式 JSON/身份核对），缺证据会被拒绝；token 已存储但后端未开或证据不足经 markPendingVerification 降级待验证（不要标已认证、不要让用户重填）；token 确实无效经 updateConnectionStatus 标验证未通过并同步新链接",
+      verificationStandard:
+        "1 preset verification endpoint (not the website homepage); 2 JSON API response (not HTML); 3 identity/permissions match the registration. Evidence in note is required; homepage 200 is not success.",
     }),
     status: "pending",
   });
+}
+
+/** 取一条连接，不存在统一报错（错误文案统一，客户端有英译表）。 */
+async function getConnectionOrThrow(ctx: Ctx, id: number): Promise<ConnectionRow> {
+  const db = ctx.db<typeof schema>();
+  const [row] = await db
+    .select()
+    .from(schema.connections)
+    .where(eq(schema.connections.id, id));
+  if (!row) throw new Error("这条连接记录不存在，可能已被删除");
+  return row;
+}
+
+/**
+ * 进入非「已认证」状态的统一归一化（updateConnectionStatus 与 completeOp 共用，
+ * 防止两条路径状态不一致）：一律暂停可执行、清可执行时间与认证链接；
+ * invalid 视为需重新填 token（tokenStored 清零、健康 invalid）；
+ * pending_registration 健康未知、tokenStored 清零（已存储待验证走
+ * markPendingVerification，不走这里）；pending_delete 保留原健康记录。
+ * 队列：待删除关闭验证待办，其余重新进入验证队列。
+ */
+async function applyNonRegisteredStatus(
+  ctx: Ctx,
+  row: ConnectionRow,
+  status: "pending_registration" | "invalid" | "pending_delete",
+) {
+  const now = new Date();
+  await updateConnectionGuarded(ctx, row, {
+    status,
+    executable: 0,
+    executableAt: null,
+    authLink: "",
+    ...(status === "invalid"
+      ? { healthStatus: "invalid" as const, lastCheckedAt: now, tokenStored: 0 }
+      : status === "pending_registration"
+        ? { healthStatus: "unknown" as const, tokenStored: 0 }
+        : {}),
+  });
+  if (status === "pending_delete") {
+    await closeVerifyOps(ctx, row.id, "连接待删除，验证队列待办关闭");
+  } else {
+    await ensureVerifyOp(ctx, row);
+  }
+}
+
+/**
+ * 重复上报去重：同一连接最近一条同类记录的说明与本次完全相同时，
+ * 视为重复上报（重试/双发），调用方据此跳过重复记记录。
+ */
+async function isDuplicateReport(
+  ctx: Ctx,
+  connectionId: number,
+  opType: z.infer<typeof opTypeSchema>,
+  result: z.infer<typeof resultSchema>,
+  note: string,
+): Promise<boolean> {
+  if (!note) return false;
+  const db = ctx.db<typeof schema>();
+  const [latest] = await db
+    .select()
+    .from(schema.executionRecords)
+    .where(
+      and(
+        eq(schema.executionRecords.connectionId, connectionId),
+        eq(schema.executionRecords.opType, opType),
+        eq(schema.executionRecords.result, result),
+      ),
+    )
+    .orderBy(desc(schema.executionRecords.id))
+    .limit(1);
+  return latest?.note === note;
+}
+
+/**
+ * 并发守卫：状态变更以读取时的 updatedAt 为乐观锁条件更新。
+ * 两个同步并发到达（如 markExecutable 与 markPendingVerification 同时）时
+ * 只有一个能写成功，另一个明确报错重试，不会互相覆盖、不会重复记记录。
+ * 新 updatedAt 保证严格递增，避免同毫秒写入让守卫失效。
+ */
+function nextVersion(row: ConnectionRow): Date {
+  return new Date(Math.max(Date.now(), row.updatedAt.getTime() + 1));
+}
+async function updateConnectionGuarded(
+  ctx: Ctx,
+  row: ConnectionRow,
+  set: Partial<ConnectionRow>,
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const updated = await db
+    .update(schema.connections)
+    .set({ ...set, updatedAt: nextVersion(row) })
+    .where(
+      and(
+        eq(schema.connections.id, row.id),
+        eq(schema.connections.updatedAt, row.updatedAt),
+      ),
+    )
+    .returning();
+  if (updated.length === 0) {
+    throw new Error("这条连接的状态刚被并发更新，请重新读取后再重试");
+  }
 }
 
 /** 关闭一条连接的待处理验证待办（验证通过/待删除时）。 */
@@ -429,6 +618,22 @@ export const Actions = {
     async handler(ctx, args) {
       requireOwner(ctx);
       const db = ctx.db<typeof schema>();
+      // 幂等：双击/重试重复登记同一条待认证连接（名称+服务+目标完全相同）
+      // 返回既有记录，不生成第二条、不重复进队列。
+      const [duplicate] = await db
+        .select()
+        .from(schema.connections)
+        .where(
+          and(
+            eq(schema.connections.name, args.name),
+            eq(schema.connections.service, args.service),
+            eq(schema.connections.target, args.target),
+            eq(schema.connections.status, "pending_registration"),
+          ),
+        )
+        .orderBy(asc(schema.connections.id))
+        .limit(1);
+      if (duplicate) return { id: duplicate.id };
       const [inserted] = await db
         .insert(schema.connections)
         .values({ ...args, status: "pending_registration" })
@@ -567,13 +772,22 @@ export const Actions = {
             .where(eq(schema.pendingOps.id, op.id));
         }
       }
-      await addRecord(ctx, {
-        connectionId: row.id,
-        connectionName: nextName,
-        opType: "business",
-        result: "success",
-        note: args.recordNote || "MM 已同步连接信息",
-      });
+      const infoChanged =
+        nextName !== row.name ||
+        (args.project !== undefined && args.project !== row.project) ||
+        (args.note !== undefined && args.note !== row.note) ||
+        (args.permissionNote !== undefined &&
+          args.permissionNote !== row.permissionNote);
+      // 无任何变化且未要求记说明时幂等返回，不刷执行记录。
+      if (infoChanged || args.replaceKeyWording || args.closeHistoricalCreateOps || args.recordNote) {
+        await addRecord(ctx, {
+          connectionId: row.id,
+          connectionName: nextName,
+          opType: "business",
+          result: "success",
+          note: args.recordNote || "MM 已同步连接信息",
+        });
+      }
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -722,6 +936,12 @@ export const Actions = {
           throw new Error("这条连接已认证，无需再同步认证链接；更换 token 后再同步");
         }
       }
+      if (args.authLink === row.authLink) {
+        // 重复同步同一链接（或重复清除）：幂等，只确保验证待办在队列中。
+        if (args.authLink) await ensureVerifyOp(ctx, row);
+        ctx.invalidateQueries();
+        return { ok: true };
+      }
       await db
         .update(schema.connections)
         .set({ authLink: args.authLink, updatedAt: new Date() })
@@ -743,10 +963,65 @@ export const Actions = {
 
   markExecutable: defineAction({
     description:
-      "供 MM 在用户填 token 完成认证后，用已存 token 实测调用验证成功时调用（第 3 步）：同步执行记录，标记「已认证」并清空认证链接。",
+      "供 MM 在用户填 token 完成认证后，用已存 token 按验证成功标准实测通过时调用（第 3 步）：1 调用预设验证端点（非网站首页）；2 响应为 JSON 非 HTML 网页（首页 200 不算成功）；3 身份/权限与登记一致。note 必须包含验证证据（端点/状态/格式 JSON/身份核对），缺证据拒绝标记。成功后同步执行记录，标记「已认证」并清空认证链接；证据不足（如后端未开）改用 markPendingVerification 降级待验证。",
     request: z.object({
       id: z.number().int().positive(),
-      note: z.string().trim().max(500).default(""),
+      note: z.string().trim().max(1000).default(""),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      requireOwner(ctx);
+      // 先校验证据再动状态：缺证据直接拒绝，连接保持待验证。
+      requireVerificationEvidence(args.note);
+      const db = ctx.db<typeof schema>();
+      const [row] = await db
+        .select()
+        .from(schema.connections)
+        .where(eq(schema.connections.id, args.id));
+      if (!row) throw new Error("这条连接记录不存在，可能已被删除");
+      if (row.status === "pending_delete") {
+        throw new Error("这条连接处于待删除状态，不能标记为已认证");
+      }
+      const now = new Date();
+      if (
+        row.status === "registered" &&
+        row.executable !== 0 &&
+        row.healthStatus === "healthy" &&
+        (await isDuplicateReport(ctx, row.id, "verify", "success", args.note))
+      ) {
+        await closeVerifyOps(ctx, row.id, "MM 按验证成功标准实测通过，已标记可执行");
+        ctx.invalidateQueries();
+        return { ok: true };
+      }
+      await updateConnectionGuarded(ctx, row, {
+        status: "registered",
+        tokenStored: 1,
+        executable: 1,
+        executableAt: row.executableAt ?? now,
+        authLink: "",
+        healthStatus: "healthy",
+        lastCheckedAt: now,
+      });
+      await closeVerifyOps(ctx, row.id, "MM 按验证成功标准实测通过，已标记可执行");
+      await addRecord(ctx, {
+        connectionId: row.id,
+        connectionName: row.name,
+        opType: "verify",
+        result: "success",
+        note: args.note,
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  markPendingVerification: defineAction({
+    description:
+      "供 MM 降级一条连接为待验证：token 已存储但验证证据不足（后端未开、验证端点不存在、只拿到网站首页 200 等），或此前误标已认证需要纠正时调用。暂停可执行、health 置 unknown、重新进入验证队列，页面显示「已存储 · 待验证」；不让用户重填 token。等服务可验证且三条标准全过后，再经 markExecutable（带证据）标记已认证。",
+    request: z.object({
+      id: z.number().int().positive(),
+      tokenStored: z.boolean().default(true),
+      note: z.string().trim().max(1000).default(""),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
@@ -758,34 +1033,42 @@ export const Actions = {
         .where(eq(schema.connections.id, args.id));
       if (!row) throw new Error("这条连接记录不存在，可能已被删除");
       if (row.status === "pending_delete") {
-        throw new Error("这条连接处于待删除状态，不能标记为已认证");
+        throw new Error("这条连接处于待删除状态，不能降级为待验证");
       }
-      const already = row.executable !== 0;
       const now = new Date();
-      await db
-        .update(schema.connections)
-        .set({
-          status: "registered",
-          executable: 1,
-          executableAt: row.executableAt ?? now,
-          authLink: "",
-          healthStatus: "healthy",
-          lastCheckedAt: now,
-          updatedAt: now,
-        })
-        .where(eq(schema.connections.id, args.id));
-      await closeVerifyOps(ctx, row.id, "MM 实测验证成功，已标记可执行");
-      await addRecord(ctx, {
-        connectionId: row.id,
-        connectionName: row.name,
-        opType: "verify",
-        result: "success",
-        note:
-          args.note ||
-          (already
-            ? "MM 再次验证成功，保持可执行"
-            : "MM 已用已存 token 验证成功，可直接执行"),
+      const note =
+        args.note ||
+        "已降级为待验证：token 已存储，但验证证据不足（未按验证成功标准实测通过），暂停执行";
+      const alreadyPending =
+        row.status === "pending_registration" &&
+        row.executable === 0 &&
+        row.healthStatus === "unknown" &&
+        (row.tokenStored !== 0) === args.tokenStored;
+      await updateConnectionGuarded(ctx, row, {
+        status: "pending_registration",
+        tokenStored: args.tokenStored ? 1 : 0,
+        executable: 0,
+        executableAt: null,
+        // token 已存储就清掉认证链接：页面显示「已存储 · 待验证」，
+        // 不再露出「填写 token」入口误导用户重填。
+        ...(args.tokenStored ? { authLink: "" } : {}),
+        healthStatus: "unknown",
+        lastCheckedAt: now,
       });
+      await ensureVerifyOp(ctx, row);
+      // 重复降级且说明相同：状态已对齐，不重复记记录。
+      if (
+        !alreadyPending ||
+        !(await isDuplicateReport(ctx, row.id, "verify", "pending", note))
+      ) {
+        await addRecord(ctx, {
+          connectionId: row.id,
+          connectionName: row.name,
+          opType: "verify",
+          result: "pending",
+          note,
+        });
+      }
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -804,13 +1087,14 @@ export const Actions = {
         .from(schema.connections)
         .where(eq(schema.connections.id, args.id));
       if (!row) throw new Error("这条连接记录不存在，可能已被删除");
-      if (row.status !== "registered") {
+      if (row.status !== "registered" && row.status !== "invalid") {
         throw new Error("这条连接尚未完成认证，无需更换 token；直接点「填写 token 完成认证」即可");
       }
       await db
         .update(schema.connections)
         .set({
           status: "pending_registration",
+          tokenStored: 0,
           executable: 0,
           executableAt: null,
           authLink: "",
@@ -865,8 +1149,11 @@ export const Actions = {
     async handler(ctx, args) {
       requireOwner(ctx);
       const row = await requireExecutableConnection(ctx, args.connectionId);
+      // 同批同一仓库重复上报只保留最后一份，不重复记执行记录。
+      const uniqueByRepo = new Map<string, (typeof args.snapshots)[number]>();
+      for (const snapshot of args.snapshots) uniqueByRepo.set(snapshot.repo, snapshot);
       const snapshotIds: number[] = [];
-      for (const snapshot of args.snapshots) {
+      for (const snapshot of uniqueByRepo.values()) {
         snapshotIds.push(await upsertRepoSnapshot(ctx, row, snapshot));
       }
       ctx.invalidateQueries();
@@ -963,11 +1250,15 @@ export const Actions = {
     response: z.object({ ok: z.boolean(), count: z.number() }),
     async handler(ctx, args) {
       requireOwner(ctx);
+      const uniqueByName = new Map<string, (typeof args.connections)[number]>();
       for (const connection of args.connections) {
+        uniqueByName.set(connection.name, connection);
+      }
+      for (const connection of uniqueByName.values()) {
         await upsertOfficialConnection(ctx, connection);
       }
       ctx.invalidateQueries();
-      return { ok: true, count: args.connections.length };
+      return { ok: true, count: uniqueByName.size };
     },
   }),
 
@@ -1080,7 +1371,7 @@ export const Actions = {
       if (op.status !== "pending") throw new Error("这条操作已处理过，不重复执行");
       if (args.connectionStatus === "registered") {
         throw new Error(
-          "已认证状态只能经 markExecutable 进入（MM 用已存 token 实测验证成功后标记）",
+          "已认证状态只能经 markExecutable 进入（MM 按验证成功标准实测通过并在 note 写明验证证据后标记）",
         );
       }
       if (op.type === "verify_connection" && args.result === "success") {
@@ -1093,7 +1384,7 @@ export const Actions = {
             : [];
         if (!target || target.executable === 0) {
           throw new Error(
-            "验证成功请经 markExecutable 标记可执行（会自动关闭验证队列待办），不要直接关闭待办",
+            "验证成功请经 markExecutable 标记可执行（note 须含验证证据，会自动关闭验证队列待办），不要直接关闭待办",
           );
         }
       }
@@ -1123,16 +1414,34 @@ export const Actions = {
         })
         .where(eq(schema.pendingOps.id, args.opId));
       if (op.connectionId != null) {
-        if (args.result === "success" && op.type === "delete_key_connection" && !args.connectionStatus) {
-          await db.delete(schema.connections).where(eq(schema.connections.id, op.connectionId));
-        } else {
-          // 状态机收口：关闭待办不自动进入已认证，已认证只经 markExecutable。
-          const nextStatus = args.connectionStatus;
-          if (nextStatus) {
+        const [target] = await db
+          .select()
+          .from(schema.connections)
+          .where(eq(schema.connections.id, op.connectionId));
+        if (target) {
+          if (
+            args.result === "success" &&
+            op.type === "delete_key_connection" &&
+            !args.connectionStatus
+          ) {
             await db
-              .update(schema.connections)
-              .set({ status: nextStatus, updatedAt: new Date() })
+              .delete(schema.connections)
               .where(eq(schema.connections.id, op.connectionId));
+          } else if (args.connectionStatus) {
+            // registered 已在上方拒绝，此处只剩非已认证状态。
+            // 状态机收口：关闭待办不自动进入已认证（registered 已在上方拒绝），
+            // 其余状态走与 updateConnectionStatus 相同的归一化，
+            // 避免 executable/authLink/health 与状态不一致。
+            await applyNonRegisteredStatus(ctx, target, args.connectionStatus);
+          } else if (
+            op.type === "verify_connection" &&
+            args.result === "failed" &&
+            target.status !== "pending_delete" &&
+            target.executable === 0
+          ) {
+            // 验证失败但未给出新状态：连接仍未验证，重新进入验证队列，
+            // 不能关掉待办就无人跟进（无下一步状态）。
+            await ensureVerifyOp(ctx, target);
           }
         }
       }
@@ -1179,6 +1488,31 @@ export const Actions = {
     async handler(ctx, args) {
       requireOwner(ctx);
       const db = ctx.db<typeof schema>();
+      if (args.connectionId != null) {
+        // 记录必须挂在真实存在的连接上，防止给已删除/不存在的连接刷记录。
+        await getConnectionOrThrow(ctx, args.connectionId);
+      }
+      if (args.executedAt) {
+        // 重复上报去重：连接+类型+结果+说明+执行时间完全相同视为同一条。
+        const [existing] = await db
+          .select()
+          .from(schema.executionRecords)
+          .where(
+            and(
+              eq(schema.executionRecords.opType, args.opType),
+              eq(schema.executionRecords.result, args.result),
+              eq(schema.executionRecords.note, args.note),
+              eq(
+                schema.executionRecords.createdAt,
+                new Date(args.executedAt),
+              ),
+            ),
+          )
+          .limit(1);
+        if (existing && existing.connectionId === args.connectionId) {
+          return { id: existing.id };
+        }
+      }
       const [inserted] = await db
         .insert(schema.executionRecords)
         .values({
@@ -1198,15 +1532,17 @@ export const Actions = {
 
   reportTokenHealth: defineAction({
     description:
-      "供 MM 健康检查后同步 token 健康状态（healthy/invalid/unknown）与检查时间：invalid 时降级暂停可执行、页面提示更换并重新进入验证队列；healthy 且此前已验证过的恢复可执行；只记状态，不含 token。",
+      "供 MM 健康检查后同步 token 健康状态（healthy/invalid/unknown）与检查时间：invalid 时降级暂停可执行、页面提示更换并重新进入验证队列；healthy 须按验证成功标准实测（验证端点 + JSON 响应 + 身份/权限核对），note 必须包含验证证据、缺证据拒绝，且仅此前已验证过的恢复可执行；证据不足报 unknown，不要报 healthy。只记状态，不含 token。",
     request: z.object({
       id: z.number().int().positive(),
       health: healthSchema,
-      note: z.string().trim().max(500).default(""),
+      note: z.string().trim().max(1000).default(""),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       requireOwner(ctx);
+      // healthy 与 markExecutable 同一标准：无证据不许恢复/保持可执行。
+      if (args.health === "healthy") requireVerificationEvidence(args.note);
       const db = ctx.db<typeof schema>();
       const [row] = await db
         .select()
@@ -1215,6 +1551,13 @@ export const Actions = {
       if (!row) throw new Error("这条连接记录不存在，可能已被删除");
       if (row.status === "pending_delete") {
         throw new Error("这条连接处于待删除状态，不能同步健康状态");
+      }
+      if (args.health === "healthy" && row.status !== "registered") {
+        // 未注册连接报 healthy 会出现「健康但未认证」的矛盾状态；
+        // 首次验证通过请走 markExecutable，验证未通过的请更换 token 后再验证。
+        throw new Error(
+          "这条连接尚未认证，健康检查 healthy 不能代替首次验证；请经 markExecutable 标记已认证（note 须含验证证据）",
+        );
       }
       const now = new Date();
       // invalid 降级：暂停可执行（状态保持 registered，用户走「更换 token」；
@@ -1229,37 +1572,44 @@ export const Actions = {
               row.executableAt !== null
             ? 1
             : row.executable;
-      await db
-        .update(schema.connections)
-        .set({
-          healthStatus: args.health,
-          lastCheckedAt: now,
-          executable,
-          updatedAt: now,
-        })
-        .where(eq(schema.connections.id, args.id));
+      await updateConnectionGuarded(ctx, row, {
+        healthStatus: args.health,
+        lastCheckedAt: now,
+        executable,
+        ...(args.health === "healthy" ? { tokenStored: 1 } : {}),
+      });
       if (args.health === "invalid") {
         await ensureVerifyOp(ctx, row);
       } else if (args.health === "healthy" && executable !== 0) {
         await closeVerifyOps(ctx, row.id, "健康检查通过，token 可用");
       }
+      const healthNote =
+        args.note ||
+        (args.health === "healthy"
+          ? "MM 健康检查通过，token 可用"
+          : args.health === "invalid"
+            ? "MM 健康检查发现 token 已失效，已降级暂停执行，请更换 token"
+            : "MM 健康检查未能确认 token 状态");
+      const healthResult =
+        args.health === "healthy"
+          ? ("success" as const)
+          : args.health === "invalid"
+            ? ("failed" as const)
+            : ("pending" as const);
+      // 重复上报去重：健康状态未变且说明与最近一条相同，只刷新检查时间。
+      if (
+        row.healthStatus === args.health &&
+        (await isDuplicateReport(ctx, row.id, "verify", healthResult, healthNote))
+      ) {
+        ctx.invalidateQueries();
+        return { ok: true };
+      }
       await addRecord(ctx, {
         connectionId: row.id,
         connectionName: row.name,
         opType: "verify",
-        result:
-          args.health === "healthy"
-            ? "success"
-            : args.health === "invalid"
-              ? "failed"
-              : "pending",
-        note:
-          args.note ||
-          (args.health === "healthy"
-            ? "MM 健康检查通过，token 可用"
-            : args.health === "invalid"
-              ? "MM 健康检查发现 token 已失效，已降级暂停执行，请更换 token"
-              : "MM 健康检查未能确认 token 状态"),
+        result: healthResult,
+        note: healthNote,
       });
       ctx.invalidateQueries();
       return { ok: true };
@@ -1268,7 +1618,7 @@ export const Actions = {
 
   updateConnectionStatus: defineAction({
     description:
-      "供 MM 更新一条连接的状态（待认证/验证未通过/待删除），并记一条执行记录；已认证只能经 markExecutable 进入，本动作传 registered 会被拒绝；验证失败时标 invalid 并经 setAuthLink 同步新链接让用户重新填一次。UI 不暴露本动作。",
+      "供 MM 更新一条连接的状态（待认证/验证未通过/待删除），并记一条执行记录；已认证只能经 markExecutable 进入，本动作传 registered 会被拒绝；token 确实无效时标 invalid 并经 setAuthLink 同步新链接让用户重新填一次；token 已存储但证据不足（后端未开等）不要用本动作，改用 markPendingVerification 降级待验证。UI 不暴露本动作。",
     request: z.object({
       id: z.number().int().positive(),
       status: statusSchema,
@@ -1285,34 +1635,21 @@ export const Actions = {
       if (!row) throw new Error("这条连接记录不存在，可能已被删除");
       if (args.status === "registered") {
         throw new Error(
-          "已认证状态只能经 markExecutable 进入（MM 用已存 token 实测验证成功后标记）",
+          "已认证状态只能经 markExecutable 进入（MM 按验证成功标准实测通过并在 note 写明验证证据后标记）",
         );
       }
-      const now = new Date();
-      await db
-        .update(schema.connections)
-        .set({
-          status: args.status,
-          // 本动作到不了「已认证」：离开已认证就不再可执行，避免状态与可执行标记不一致。
-          executable: 0,
-          executableAt: null,
-          authLink: "",
-          // 验证未通过即 token 不健康；回到待认证等待重新填写，健康未知；
-          // 待删除保持原健康记录。
-          ...(args.status === "invalid"
-            ? { healthStatus: "invalid" as const, lastCheckedAt: now }
-            : args.status === "pending_registration"
-              ? { healthStatus: "unknown" as const }
-              : {}),
-          updatedAt: now,
-        })
-        .where(eq(schema.connections.id, args.id));
-      if (args.status === "pending_delete") {
-        await closeVerifyOps(ctx, row.id, "连接待删除，验证队列待办关闭");
-      } else {
-        // 回到待验证（待认证/验证未通过）重新进入自动验证队列。
-        await ensureVerifyOp(ctx, row);
+      if (
+        row.status === args.status &&
+        row.executable === 0 &&
+        (args.status !== "invalid" || row.healthStatus === "invalid")
+      ) {
+        // 重复标记同一状态：幂等返回。尤其 invalid 后 MM 已同步新认证链接时，
+        // 重复调用不能把新链接清掉、也不能重复记记录。
+        if (args.status !== "pending_delete") await ensureVerifyOp(ctx, row);
+        ctx.invalidateQueries();
+        return { ok: true };
       }
+      await applyNonRegisteredStatus(ctx, row, args.status);
       const statusLabel: Record<z.infer<typeof statusSchema>, string> = {
         pending_registration: "待认证",
         registered: "已认证",
