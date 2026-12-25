@@ -4,7 +4,7 @@
 
 [English](README.md)
 
-![Muse_Token_Connect Space](docs/screenshot.png)
+![Muse_Token_Connect Space](docs/screenshot.zh-CN.png)
 
 *截图为顶部区域裁切，连接卡片含个人数据未展示。*
 

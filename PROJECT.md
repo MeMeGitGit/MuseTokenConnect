@@ -351,7 +351,8 @@ muse-token-connect/
 ├── LICENSE          MIT
 ├── .gitignore       排除 .env、token、secret、app.db、构建产物等
 ├── docs/
-│   └── screenshot.png   Space 截图（顶部区域裁切，连接卡片含个人数据未展示）
+│   ├── screenshot.png   英文界面截图（顶部区域裁切，连接卡片含个人数据未展示）
+│   └── screenshot.zh-CN.png   中文界面截图（同上）
 └── space/           Muse_Token_Connect 完整源码（清理版）
     ├── README.md        源码说明：平台依赖与部署方式
     ├── package.json     name muse-token-connect / version 1.0.0 / license MIT

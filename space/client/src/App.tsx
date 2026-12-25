@@ -75,12 +75,12 @@ const en = {
   refreshing: "Refreshing",
   refreshAria: "Refresh data",
   refreshTitle: "Refresh (auto-refreshes every 15 seconds)",
-  addConnection: "Add connection",
+  addConnection: "New",
   refreshed: "Refreshed",
   refreshFailed: (msg: string) => `Refresh failed: ${msg}`,
   retry: "Please try again",
   createSuccess:
-    "Registered. Once MM syncs the auth link, tap “Enter token to authenticate” and enter it once.",
+    "Registered. Once MM syncs the auth link, tap “Authenticate” and enter it once.",
   createFailed: (msg: string) => `Registration failed: ${msg}`,
   saved: "Saved",
   saveFailed: (msg: string) => `Save failed: ${msg}`,
@@ -98,8 +98,8 @@ const en = {
   filterAll: "All",
   filterPending: "Pending auth",
   filterVerified: "Verified",
-  filterInvalid: "Verification failed",
-  filterPendingDelete: "Pending deletion",
+  filterInvalid: "Failed",
+  filterPendingDelete: "Pending delete",
   searchAria: "Search connections",
   searchPlaceholder: "Search name, service…",
   clearSearch: "Clear search",
@@ -108,19 +108,19 @@ const en = {
   reload: "Reload",
   emptyNoneTitle: "No token connections yet",
   emptyNoMatchTitle: "No connections match",
-  emptyNoneHint: "Tap “Add connection” to register the details — you will enter the token just once.",
+  emptyNoneHint: "Tap “New” to register the details — you will enter the token just once.",
   emptyNoMatchHint: "Try a different keyword or status filter.",
   statusVerified: "Verified",
-  statusPendingDelete: "Pending deletion",
-  statusInvalid: "Verification failed · re-authenticate",
-  statusAwaitingToken: "Awaiting token entry",
+  statusPendingDelete: "Pending delete",
+  statusInvalid: "Failed · re-authenticate",
+  statusAwaitingToken: "Awaiting token",
   statusAwaitingLink: "Awaiting MM auth link",
   stepsAria: "Connection progress",
-  stepRegister: "Register details",
-  stepEnterToken: "Enter token to authenticate",
+  stepRegister: "Register",
+  stepEnterToken: "Authenticate",
   stepVerify: "MM verifies",
-  enterToken: "Enter token to authenticate",
-  enterTokenWaitingAria: "Enter token to authenticate (waiting for MM to sync the link)",
+  enterToken: "Authenticate",
+  enterTokenWaitingAria: "Authenticate (waiting for MM to sync the link)",
   official: "Official",
   connected: "Connected",
   connectedDateTitle: (date: string) => `Connected on ${date}`,
@@ -146,10 +146,10 @@ const en = {
   hintAfterEnter: "Tell MM once you have entered it — after verification it can run directly.",
   verifiedByMm: (time: string) => `Verified by MM${time ? ` (${time})` : ""}`,
   preview: "Preview",
-  viewRepoFiles: "View repo files",
-  editDetails: "Edit details",
+  viewRepoFiles: "Repo files",
+  editDetails: "Edit",
   update: "Update",
-  replaceToken: "Replace token",
+  replaceToken: "Replace",
   deleteBtn: "Delete",
   officialSection: "Official connections",
   officialSectionNote: "Connected · read-only, manage in Muse settings",
@@ -159,7 +159,7 @@ const en = {
   replaceBody:
     "This resets the connection to pending: MM syncs a new link and you enter the new token once to re-authenticate. Execution pauses in the meantime.",
   cancel: "Cancel",
-  confirmReplace: "Confirm replacement",
+  confirmReplace: "Replace",
   processing: "Processing…",
   deleteTitle: "Delete this connection?",
   deleteBody: (name: string) =>
@@ -168,7 +168,7 @@ const en = {
   deleteStep1: "Space record (this step);",
   deleteStep2: "Muse settings: unlink the custom connector;",
   deleteStep3: (service: string) => `${service}: revoke this token`,
-  confirmDelete: "Confirm delete",
+  confirmDelete: "Delete",
   createTitle: "Add token connection",
   createIntro:
     "Details only — no token here. After registering, MM syncs an auth link and you enter the token once to authenticate.",
@@ -188,21 +188,21 @@ const en = {
   errService: "Please enter a service",
   errTarget: "Please enter a target address",
   registering: "Registering…",
-  registerBtn: "Register details",
+  registerBtn: "Register",
   editTitle: (name: string) => `Edit details · ${name}`,
   editIntro: "You can edit the details before authentication; the token is not entered here.",
   saving: "Saving…",
-  saveDetails: "Save details",
+  saveDetails: "Save",
   updateTitle: (name: string) => `Update · ${name}`,
   updateIntro:
     "Name, permissions, and notes can be updated; everything else is locked read-only. The update is logged.",
-  saveUpdate: "Save update",
+  saveUpdate: "Save",
   viewTitle: (name: string) => `Preview · ${name}`,
   viewHintEnter:
-    "Tap “Enter token to authenticate” on the card, enter your token once, then tell MM to verify.",
+    "Tap “Authenticate” on the card, enter your token once, then tell MM to verify.",
   viewHintWaiting: "Waiting for MM to sync the auth link.",
   lockedVerified:
-    "Verified and locked: name, permissions, and notes can be updated; everything else is read-only. Use “Replace token” on the card to swap the token.",
+    "Verified and locked: name, permissions, and notes can be updated; everything else is read-only. Use “Replace” on the card to swap the token.",
   lockedUnverified:
     "Verified and locked: name, permissions, and notes can be updated; everything else is read-only.",
   statusLabel: "Status",
@@ -502,7 +502,7 @@ function AuthKeyButton({ connection }: { connection: Connection }) {
           type="button"
           disabled
           aria-label={t.enterTokenWaitingAria}
-          className="inline-flex cursor-not-allowed items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--surface-alt)] px-4 py-2 text-sm font-medium text-[var(--dim)]"
+          className="inline-flex cursor-not-allowed max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug bg-[var(--surface-alt)] px-4 py-2 text-sm font-medium text-[var(--dim)]"
         >
           <ExternalLink size={14} /> {t.enterToken}
         </button>
@@ -514,7 +514,7 @@ function AuthKeyButton({ connection }: { connection: Connection }) {
       href={connection.authLink}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
+      className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
     >
       <ExternalLink size={14} /> {t.enterToken}
     </a>
@@ -990,7 +990,7 @@ export function App() {
                 title={t.refreshTitle}
                 disabled={refreshing}
                 onClick={() => void handleRefresh()}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/15 px-4 py-2 font-medium transition hover:bg-white/25 disabled:opacity-60 dark:bg-black/10 dark:hover:bg-black/20"
+                className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug bg-white/15 px-4 py-2 font-medium transition hover:bg-white/25 disabled:opacity-60 dark:bg-black/10 dark:hover:bg-black/20"
               >
                 <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
                 {refreshing ? t.refreshing : t.refresh}
@@ -998,7 +998,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setShowCreate(true)}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--on-accent)] px-4 py-2 font-medium text-[var(--accent)] transition hover:opacity-85"
+                className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug bg-[var(--on-accent)] px-4 py-2 font-medium text-[var(--accent)] transition hover:opacity-85"
               >
                 <Plus size={16} /> {t.addConnection}
               </button>
@@ -1159,7 +1159,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setShowCreate(true)}
-                      className="mt-4 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)]"
+                      className="mt-4 inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)]"
                     >
                       <Plus size={15} /> {t.addConnection}
                     </button>
@@ -1243,7 +1243,7 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => setViewing(c)}
-                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
+                        className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
                       >
                         <Eye size={14} /> {t.preview}
                       </button>
@@ -1254,7 +1254,7 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => setExecuting(c)}
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
+                            className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
                           >
                             <FolderGit2 size={14} /> {t.viewRepoFiles}
                           </button>
@@ -1264,8 +1264,8 @@ export function App() {
                           onClick={() => setViewing(c)}
                           className={
                             canViewRepoFiles(c) || !c.executable
-                              ? "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
-                              : "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
+                              ? "inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
+                              : "inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
                           }
                         >
                           <Eye size={14} /> {t.preview}
@@ -1274,7 +1274,7 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => setEditing(c)}
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
+                            className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
                           >
                             <Pencil size={14} /> {t.editDetails}
                           </button>
@@ -1283,7 +1283,7 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => setUpdating(c)}
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
+                            className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
                           >
                             <Pencil size={14} /> {t.update}
                           </button>
@@ -1292,7 +1292,7 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => setReplacing(c)}
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
+                            className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
                           >
                             <RefreshCw size={14} /> {t.replaceToken}
                           </button>
@@ -1302,7 +1302,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setDeleting(c)}
-                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-red-200 px-4 py-2 text-sm text-red-600 transition hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
+                      className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-full text-center leading-snug border border-red-200 px-4 py-2 text-sm text-red-600 transition hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
                     >
                       <Trash2 size={14} /> {t.deleteBtn}
                     </button>

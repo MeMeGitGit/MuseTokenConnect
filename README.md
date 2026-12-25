@@ -6,6 +6,8 @@ Connect services to Muse with an API token instead of OAuth full-account authori
 
 ![Screenshot](docs/screenshot.png)
 
+*Top section cropped; connection cards with personal data are not shown.*
+
 ## Why
 
 Official Connect uses OAuth / app preset permissions that users cannot configure per service or per repository. Many services offer API tokens (GitHub fine-grained tokens, OpenRouter keys, self-hosted `X-API-Key` backends) with scoped, expiring, revocable permissions. What is missing is a management UI and a reliable flow.
