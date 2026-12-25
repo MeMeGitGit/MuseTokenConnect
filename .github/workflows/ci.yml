@@ -1,0 +1,93 @@
+# CI: checks that can run honestly outside Muse.
+# The Space's platform dependencies (@hatch/space-sdk, lucide-react) are
+# file: packages supplied by Muse and cannot be installed from npm, so the
+# full build/typecheck happens inside Muse. See TESTING.md.
+# CI：只跑 Muse 之外能诚实验证的检查，说明见 TESTING.md。
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Syntax check (transpile only)
+        run: |
+          bun -e '
+          const fs = require("fs");
+          const files = [
+            ["space/client/src/App.tsx", "tsx"],
+            ["space/client/src/main.tsx", "tsx"],
+            ["space/client/src/api.ts", "ts"],
+            ["space/server/src/actions.ts", "ts"],
+            ["space/server/src/schema.ts", "ts"],
+          ];
+          for (const [file, loader] of files) {
+            // Strip the platform macro import attribute for this syntax-only
+            // pass; the real Muse build resolves the macro.
+            const code = fs.readFileSync(file, "utf8")
+              .replace(/ with \{ type: "macro" \}/g, "");
+            new Bun.Transpiler({ loader }).transformSync(code);
+            console.log("syntax ok", file);
+          }
+          '
+
+      - name: JSON, migrations, docs sync, no seed data
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, sys
+          root = pathlib.Path(".")
+          for f in [
+              "space/package.json",
+              "space/space.json",
+              "space/tsconfig.base.json",
+              "space/client/tsconfig.json",
+              "space/server/tsconfig.json",
+              "space/drizzle/meta/_journal.json",
+          ]:
+              json.loads((root / f).read_text())
+              print("json ok", f)
+
+          migrations = sorted(p.name for p in (root / "space/drizzle").glob("*.sql"))
+          journal = json.loads((root / "space/drizzle/meta/_journal.json").read_text())
+          tags = [e["tag"] + ".sql" for e in journal["entries"]]
+          if tags != migrations:
+              sys.exit(f"migration journal mismatch: journal={tags} files={migrations}")
+          print("migrations match journal:", len(migrations))
+
+          for p in (root / "space/drizzle").glob("*.sql"):
+              if "INSERT INTO" in p.read_text().upper():
+                  sys.exit(f"seed data in migration {p} (open-source package ships empty)")
+          print("no seed inserts in migrations")
+
+          actions = re.findall(
+              r"^  (\w+): defineAction",
+              (root / "space/server/src/actions.ts").read_text(),
+              re.M,
+          )
+          project = (root / "PROJECT.md").read_text()
+          missing = [a for a in actions if a not in project]
+          if missing:
+              sys.exit(f"actions missing from PROJECT.md: {missing}")
+          print(f"all {len(actions)} actions documented in PROJECT.md")
+          PY
+
+      - name: Secret scan
+        run: |
+          if grep -RInE "ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk_live_[A-Za-z0-9]{8,}|rk_live_[A-Za-z0-9]{8,}" \
+              --exclude-dir=.git --exclude-dir=.github .; then
+            echo "token-shaped string found in repository" >&2
+            exit 1
+          fi
+          echo "secret scan clean"

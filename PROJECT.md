@@ -69,7 +69,8 @@ muse-token-connect：在 Muse 里用 API Token 连接服务，替代 OAuth 全�
   - 操作：预览、删除；待认证显示「填写 token 完成认证」按钮；GitHub 类显示「查看仓库文件」
 - 预览弹窗（只读）：完整元数据、三步进度、验证时间、执行记录、仓库快照；已认证锁定不可编辑
 - 删除弹窗：确认 + 三处清理提示（Space 记录 / Muse 设置解除自定义连接器关联 / 服务方撤销 token）
-- 新建弹窗：登记信息表单，不填 token
+- 新建弹窗：服务预设（GitHub / OpenRouter / Notion / Stripe / 自建 X-API-Key / 自定义，按平台差异含必需头、权限粒度提示、验证端点建议，选中自动填充且可改）+ 登记信息表单，不填 token
+- 卡片状态行：待验证显示「等待 MM 验证 · 已等待 X」；token 健康显示健康/失效（失效降级暂停执行并提示更换）与检查时间
 - 执行记录时间线：时间、动作、结果、说明；提示句末不加句号
 
 交互与设计：
@@ -90,7 +91,7 @@ token 密文存储与调用注入。用户在平台认证页填 token 一次；A
 - 登记后生成认证链接，同步到卡片
 - 用户填 token 后实测调用验证（只读接口优先），成功标记已认证并写记录，失败写真实错误
 - 后续任务直接用 token API 执行（不用浏览器登录），重要执行写记录，GitHub 类同步仓库快照
-- 处理页面 pending_ops（删除三处清理跟进）并回写
+- 处理页面 pending_ops：自动验证队列（连接进入待验证自动生成 `verify_connection` 待办）与删除三处清理跟进，处理后回写；健康检查结果经 `reportTokenHealth` 同步
 
 ### 3.4 目标服务
 
@@ -116,15 +117,15 @@ token 密文存储与调用注入。用户在平台认证页填 token 一次；A
 
 ### 4.1 新建
 
-用户填登记信息保存（不填 token）→ Agent 按服务、目标、放置方式生成认证链接同步卡片 → 三步进度停第二步。
+用户选服务预设（或自定义）填登记信息保存（不填 token）→ 连接进入自动验证队列（生成 `verify_connection` pending_op，卡片显示「等待 MM 验证」与等待时长）→ Agent 按服务、目标、放置方式生成认证链接同步卡片 → 三步进度停第二步。
 
 ### 4.2 认证（只填一次）
 
-用户点认证按钮跳转平台认证页填完整 token → 密文进凭证库 → 切回 Space 自动刷新 → Agent 实测验证 → 成功标记「已认证」、三步全打勾、写执行记录；失败标验证未通过、记录真实错误并同步新链接（如 401、权限不足），修正后重试。
+用户点认证按钮跳转平台认证页填完整 token → 密文进凭证库 → 切回 Space 自动刷新 → Agent 从验证队列取待办实测验证 → 成功标记「已认证」、三步全打勾、写执行记录并自动关闭验证待办；失败标验证未通过、记录真实错误并同步新链接（如 401、权限不足），修正后重试。
 
 ### 4.3 执行
 
-用户聊天交代任务 → Agent 用已存 token 直接调用目标 API → 结果写执行记录，GitHub 类同步仓库快照 → 用户在 Space 查看，页面自动刷新。
+用户聊天交代任务 → Agent 用已存 token 直接调用目标 API → 结果写执行记录，GitHub 类同步仓库快照（一个 token 覆盖多个仓库时每仓库一份独立快照，弹窗顶部标签切换；同步几个展示几个，单个不显示切换器）→ 用户在 Space 查看，页面自动刷新。Agent 定期或执行时健康检查，`reportTokenHealth` 同步 healthy/invalid/unknown 与检查时间；invalid 降级暂停可执行、提示更换并重新进入验证队列。
 
 ### 4.4 预览
 
@@ -154,22 +155,24 @@ token 密文存储与调用注入。用户在平台认证页填 token 一次；A
 | `placement_detail` | text | NOT NULL，默认 `''` | 放置细节：`custom_header` 时为头名，`query_param` 时为参数名 |
 | `key_prefix` / `key_suffix` | text | NOT NULL，默认 `''` | 历史遗留列，指纹功能已删除、值已清空，不再读写 |
 | `permission_note` | text | NOT NULL，默认 `''` | 权限说明（范围、过期等）；已认证可更新 |
-| `project` | text | NOT NULL，默认 `''` | 内部字段，UI 不展示；GitHub 类存 `owner/repo` 用于「查看仓库文件」入口判断 |
+| `project` | text | NOT NULL，默认 `''` | 内部字段，UI 不展示；GitHub 类可存 `owner/repo` 作快照默认选中仓库（入口只看已认证 GitHub，展示仓库由已同步快照决定） |
 | `status` | text 枚举 | NOT NULL，默认 `pending_registration` | `pending_registration` 待认证 / `registered` 已认证 / `invalid` 验证未通过 / `pending_delete` 待删除 |
 | `note` | text | NOT NULL，默认 `''` | 备注；已认证可更新 |
 | `auth_link` | text | NOT NULL，默认 `''` | 平台认证链接，域名白名单校验；验证成功后清空 |
 | `executable` | integer 0/1 | NOT NULL，默认 0 | Agent 实测验证成功后置 1，正常只经 `markExecutable` |
 | `executable_at` | integer | 可空 | 首次验证成功时间 |
+| `health_status` | text 枚举 | NOT NULL，默认 `unknown` | `healthy` / `invalid` / `unknown`；invalid 降级暂停可执行并提示更换 |
+| `last_checked_at` | integer | 可空 | 最近一次健康检查/实测时间 |
 | `created_at` / `updated_at` | integer | NOT NULL，默认当前时间 | |
 
-状态判定（UI 文案）：`executable=1` 显示「已认证」；`pending_delete` 显示「待删除」；`invalid` 显示「验证未通过 · 待重新认证」；有 `auth_link` 显示「待填写 token 完成认证」；否则「待 Agent 同步认证链接」。绝不出现无下一步的状态。
+状态判定（UI 文案）：`health_status=invalid` 显示「token 已失效 · 请更换」；`executable=1` 显示「已认证」；`pending_delete` 显示「待删除」；`invalid` 显示「验证未通过 · 待重新认证」；有 `auth_link` 显示「待填写 token 完成认证」；否则「待 Agent 同步认证链接」。绝不出现无下一步的状态。
 
 ### 5.2 pending_ops（待 Agent 执行队列）
 
 | 字段 | 类型 | 约束/默认 | 说明 |
 |---|---|---|---|
 | `id` | integer | PK 自增 | |
-| `type` | text 枚举 | NOT NULL | `create_key_connection`（历史登记待办，新流程不再生成）/ `delete_key_connection`（删除后三处清理跟进） |
+| `type` | text 枚举 | NOT NULL | `verify_connection`（自动验证队列，连接进入待验证生成、验证通过自动关闭）/ `delete_key_connection`（删除后三处清理跟进）/ `create_key_connection`（历史登记待办，新流程不再生成） |
 | `connection_id` | integer | 可空 | 删除类为 null（记录已删，信息在 payload） |
 | `payload` | text | NOT NULL，默认 `'{}'` | JSON，如 `{connectionName, service, target, task}` |
 | `status` | text 枚举 | NOT NULL，默认 `pending` | `pending` / `done` / `failed` |
@@ -215,37 +218,40 @@ token 密文存储与调用注入。用户在平台认证页填 token 一次；A
 | `files_json` | text | NOT NULL，默认 `'[]'` | JSON 数组 `[{path, type: "blob"\|"tree", size: number\|null}]`，上限 5000 条 |
 | `created_at` | integer | NOT NULL，默认当前时间 | |
 
-只含文件清单，不含 token；0 文件时 UI 只显示「仓库为空」，不展示空区块。
+只含文件清单，不含 token；按连接+仓库 upsert，一个 token 多仓库各一份独立快照；同步几个展示几个，多个时弹窗顶部标签切换、单个不显示切换器；0 文件时只显示一行「仓库为空」。`created_at` 为最近一次同步时间，upsert 时刷新。
 
 
 ## 6. 后端 Actions（入参 / 出参规格）
 
-实际发布的 20 个 actions，与 `space/server/src/actions.ts` 一一对应。字符串入参均 `trim` 后校验长度；未标注「必填」的字段有默认值。权限：全部 action 先过所有者校验——页面访客/协作者（非所有者）一律拒绝，所有者本人与 Agent 内部通道（无 viewer）放行。
+实际发布的 23 个 actions，与 `space/server/src/actions.ts` 一一对应。字符串入参均 `trim` 后校验长度；未标注「必填」的字段有默认值。权限：全部 action 先过所有者校验——页面访客/协作者（非所有者）一律拒绝，所有者本人与 Agent 内部通道（无 viewer）放行。
 
-连接对象（`Connection`）出参字段：`id, name, service, target, placement, placementDetail, permissionNote, project, status, note, authLink, executable(boolean), executableAt(ISO|null), createdAt(ISO), updatedAt(ISO)`。不含 token 值或片段。
+连接对象（`Connection`）出参字段：`id, name, service, target, placement, placementDetail, permissionNote, project, status, note, authLink, executable(boolean), executableAt(ISO|null), healthStatus, lastCheckedAt(ISO|null), pendingVerifySince(ISO|null，验证队列等待起点), createdAt(ISO), updatedAt(ISO)`。不含 token 值或片段。
 
 | Action | 入参 | 出参 | 关键规则 |
 |---|---|---|---|
 | `listConnections` | `{}` | `{connections: Connection[], pendingOpCount}` | 按 id 倒序；`pendingOpCount` 为待处理 pending_ops 数 |
-| `createConnection` | `name`(必填,≤80), `service`(必填,≤60), `target`(必填,≤200), `placement`(枚举), `placementDetail`(≤80), `permissionNote`(≤500), `project`(≤120), `note`(≤500) | `{id}` | 登记信息不填 token；状态 `pending_registration`；记一条登记 pending 记录 |
+| `createConnection` | `name`(必填,≤80), `service`(必填,≤60), `target`(必填,≤200), `placement`(枚举), `placementDetail`(≤80), `permissionNote`(≤500), `project`(≤120), `note`(≤500) | `{id}` | 登记信息不填 token；状态 `pending_registration`；生成验证队列待办；记一条登记 pending 记录 |
 | `updateConnection` | `id, name, service, target, placement, placementDetail, permissionNote, project, note`（长度同上） | `{ok}` | 仅待认证/验证未通过可改；`registered`、`pending_delete` 拒绝 |
 | `syncConnectionInfo` | `id, name?, project?(≤200), note?, permissionNote?, replaceKeyWording=false, closeHistoricalCreateOps=false, recordNote?` | `{ok}` | Agent 同步展示信息，已认证也可用；改名同步执行记录与快照；记一条 business 记录 |
 | `updateRegisteredConnection` | `id, name`(必填,≤80), `permissionNote`(≤500), `note`(≤500) | `{ok}` | 仅 `registered`；只改名称/权限说明/备注；无变化不记记录；改名同步记录与快照 |
 | `deleteConnection` | `id` | `{ok, opId}` | 删连接及其 pending_ops、快照；生成 `delete_key_connection` 待办（payload 含名称/服务/目标/三处清理任务）；记删除 pending 记录 |
 | `setAuthLink` | `id, authLink`(≤2000，默认 `''`) | `{ok}` | 非空时须 https 且域名在白名单（见 6.1）；`pending_delete`、已可执行时拒绝；空字符串清除；设置时记登记 pending 记录 |
-| `markExecutable` | `id, note?`(≤500) | `{ok}` | Agent 实测成功后调用；`pending_delete` 拒绝；置 `registered`+`executable=1`（`executableAt` 保留首次）、清空 `authLink`；记 verify success 记录 |
-| `requestKeyReplacement` | `id` | `{ok}` | 仅 `registered`；重置 `pending_registration`、清可执行标记与认证链接；记 rotate pending 记录。内部名保留 Key 兼容旧数据，UI 文案为「更换 token」 |
-| `saveRepoSnapshot` | `connectionId, repo`(必填,≤200), `defaultBranch, truncated=false, entries`(≤5000 条 `{path,type,size}`), `note?` | `{ok, snapshotId}` | 仅 `registered` 且可执行；`fileCount` 按 blob 计；记 business 记录 |
+| `markExecutable` | `id, note?`(≤500) | `{ok}` | Agent 实测成功后调用；`pending_delete` 拒绝；置 `registered`+`executable=1`（`executableAt` 保留首次）、清空 `authLink`、健康置 healthy 并关闭验证队列待办；记 verify success 记录 |
+| `requestKeyReplacement` | `id` | `{ok}` | 仅 `registered`；重置 `pending_registration`、清可执行标记与认证链接、健康置 unknown、重新进入验证队列；记 rotate pending 记录。内部名保留 Key 兼容旧数据，UI 文案为「更换 token」 |
+| `saveRepoSnapshot` | `connectionId, repo`(必填,≤200), `defaultBranch, truncated=false, entries`(≤5000 条 `{path,type,size}`), `note?` | `{ok, snapshotId}` | 仅 `registered` 且可执行；按连接+仓库 upsert（多仓库互不覆盖）；`fileCount` 按 blob 计；刷新健康状态；记 business 记录 |
+| `saveRepoSnapshots` | `connectionId, snapshots`(1–50 份，同上字段) | `{ok, count, snapshotIds}` | 一次同步多个仓库快照，各自 upsert |
+| `listRepoSnapshots` | `connectionId` | `{snapshots: Snapshot[]}` | 每仓库最新一份，按仓库名排序；同步几个返回几个 |
 | `getRepoSnapshot` | `connectionId?` | `{snapshot: Snapshot\|null}` | 最新一份；Snapshot 含 `entries` 数组 |
 | `listOfficialConnections` | `{}` | `{connections: Official[]}` | 按 id 正序；Official 为 `id,name,account,description,connectedDate,updatedAt` |
 | `syncOfficialConnection` | `name`(必填,≤80), `account`(≤120), `description`(≤300), `connectedDate`(`YYYY-MM-DD` 或空) | `{ok, id}` | 按 `name` upsert；只同步已成功连接的 |
 | `syncOfficialConnections` | `connections`(1–50 条，同上) | `{ok, count}` | 批量 upsert |
 | `removeOfficialConnection` | `name` | `{ok}` | 官方连接断开后按名称移除 |
 | `listExecutionRecords` | `limit`(1–200，默认 100) | `{records: Record[]}` | 按 id 倒序；Record 为 `id,connectionId,connectionName,opType,result,note,createdAt` |
-| `listPendingOps` | `{}` | `{ops: Op[]}` | 仅 `pending`，按 id 正序；Op 为 `id,type,connectionId,payload,status,createdAt` |
-| `completeOp` | `opId, result(success\|failed), note?, connectionStatus?` | `{ok}` | 已处理拒绝重复；`connectionStatus=registered` 拒绝（已认证只经 `markExecutable`）；删除待办成功且未传状态时删连接行；记一条记录 |
+| `listPendingOps` | `{}` | `{ops: Op[]}` | 仅 `pending`，按 id 正序；含验证队列与删除跟进；Op 为 `id,type,connectionId,payload,status,createdAt` |
+| `completeOp` | `opId, result(success\|failed), note?, connectionStatus?` | `{ok}` | 已处理拒绝重复；`connectionStatus=registered` 拒绝（已认证只经 `markExecutable`）；验证待办 success 且未标记可执行时拒绝（走 `markExecutable` 自动关闭）；删除待办成功且未传状态时删连接行；记一条记录 |
 | `addExecutionRecord` | `connectionId`(可空), `connectionName`(必填,≤120), `opType, result, note?, executedAt?`(ISO datetime) | `{id}` | Agent 同步执行结果到时间线 |
-| `updateConnectionStatus` | `id, status, note?` | `{ok}` | Agent 专用，UI 不暴露；`registered` 拒绝；离开已认证清可执行标记与认证链接；`invalid` 记 revoke、其余记 registration |
+| `reportTokenHealth` | `id, health(healthy\|invalid\|unknown), note?` | `{ok}` | 健康检查同步；invalid 降级暂停可执行+提示更换+重进验证队列；healthy 且此前验证过恢复可执行；记 verify 记录 |
+| `updateConnectionStatus` | `id, status, note?` | `{ok}` | Agent 专用，UI 不暴露；`registered` 拒绝；离开已认证清可执行标记与认证链接；`invalid` 健康置 invalid、其余待验证状态重进验证队列；`invalid` 记 revoke、其余记 registration |
 
 状态机收口：进入「已认证」（`registered` + `executable=1`）只有 `markExecutable` 一条路；`completeOp`、`updateConnectionStatus` 传 `registered` 均被服务端拒绝。
 
@@ -271,7 +277,7 @@ GitHub（2026-12-25）：Fine-grained token 限定单个私有仓库，Bearer，
 
 1. 新建 fullstack Space，把仓库 `space/` 源码原样放入（client/server/drizzle/space.json/tsconfig/package.json/bun.lock/bunfig.toml）。平台 `file:` 依赖（`@hatch/space-sdk`、`lucide-react`）由平台提供，见 `space/README.md`；不要在 Muse 之外 `bun install`。
 2. 迁移无种子数据，首次打开为空列表属正常；不要造假连接、不要假装已认证。官方连接区只同步真实已连接的官方服务。
-3. 按第 4、6.1 节走三步流程：登记 → Agent 生成认证链接 `setAuthLink` 同步 → 用户填一次 token → Agent 实测验证 `markExecutable`。执行用 token API 直连，重要执行写记录，GitHub 类同步仓库快照。
+3. 按第 4、6.1 节走三步流程：登记（可先选服务预设）→ Agent 生成认证链接 `setAuthLink` 同步 → 用户填一次 token → Agent 从验证队列实测验证 `markExecutable`。执行用 token API 直连，重要执行写记录，GitHub 类同步仓库快照（多仓库逐个或批量同步），健康检查经 `reportTokenHealth` 同步。测试与 CI 见 `TESTING.md`。
 4. 删除走确认 + 三处清理 + pending_op 回写；更换 token 回待认证重走流程。
 5. 逐项跑第 8.1 节验收清单，全过才算部署完成。
 
@@ -302,8 +308,11 @@ GitHub（2026-12-25）：Fine-grained token 限定单个私有仓库，Bearer，
 
 执行与快照：
 
-- [ ] 已认证 GitHub 连接（`project` 为 `owner/repo`）有「查看仓库文件」，未认证或非 GitHub 无此入口
-- [ ] 快照同步后可预览文件清单；仓库 0 文件时只显示「仓库为空」，无空区块
+- [ ] 已认证 GitHub 连接有「查看仓库文件」，未认证或非 GitHub 无此入口
+- [ ] 快照同步后可预览文件清单；多仓库顶部标签切换、单仓库无切换器；仓库 0 文件时只显示一行「仓库为空」
+- [ ] 新增连接选预设自动填充 target/placement/必需头并展示权限粒度与验证端点建议，改字段后变自定义
+- [ ] 登记后生成验证队列待办，卡片显示「等待 MM 验证」与等待时长；验证通过自动关闭待办
+- [ ] `reportTokenHealth` invalid 后降级暂停执行并提示更换，healthy 后恢复
 
 官方连接区：
 

@@ -28,6 +28,14 @@ export const connections = sqliteTable("connections", {
   // 是否已可由 MM 直接执行：认证存储完成且 MM 实测调用成功后才标记。
   executable: integer("executable").notNull().default(0),
   executableAt: integer("executable_at", { mode: "timestamp_ms" }),
+  // token 健康状态：MM 实测/健康检查后经 reportTokenHealth 同步；
+  // invalid 时降级（暂停可执行）并提示更换，unknown 表示尚未检查。
+  healthStatus: text("health_status", {
+    enum: ["healthy", "invalid", "unknown"],
+  })
+    .notNull()
+    .default("unknown"),
+  lastCheckedAt: integer("last_checked_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -36,10 +44,14 @@ export const connections = sqliteTable("connections", {
     .$defaultFn(() => new Date()),
 });
 
-// 历史遗留的待执行操作表（新流程已在 Space 内闭环，不再生成新操作）。
+// 待 MM 执行操作：自动验证队列（verify_connection，连接进入待验证时生成、
+// 验证通过自动关闭）、删除跟进（delete_key_connection）；
+// create_key_connection 为历史遗留类型，新流程不再生成。
 export const pendingOps = sqliteTable("pending_ops", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  type: text("type", { enum: ["create_key_connection", "delete_key_connection"] }).notNull(),
+  type: text("type", {
+    enum: ["create_key_connection", "delete_key_connection", "verify_connection"],
+  }).notNull(),
   connectionId: integer("connection_id"),
   payload: text("payload").notNull().default("{}"),
   status: text("status", { enum: ["pending", "done", "failed"] })

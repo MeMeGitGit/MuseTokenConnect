@@ -3,10 +3,14 @@
 // ② 填写 token 完成认证：MM 经 setAuthLink 把平台认证链接同步进 Space，用户点
 //    「填写 token 完成认证」在平台认证页填一次 token，密文直接存平台安全凭证库，
 //    不经过 Space 代码与数据库（Space 没有、也不应有写凭证库的接口）；
-// ③ MM 验证：MM 用已存 token 实测调用验证，成功后经 markExecutable 同步
-//    执行记录并标记可执行，之后 MM 可随时直接执行、
-//    结果同步回 Space，用户不用再填 token。验证失败 MM 经 updateConnectionStatus
+// ③ MM 验证：连接进入待验证（登记/同步链接/更换/验证未通过）时自动生成
+//    verify_connection 待办进入验证队列，页面显示「等待 MM 验证」与等待时长；
+//    MM 用已存 token 实测调用验证，成功后经 markExecutable 同步执行记录、
+//    标记可执行并自动关闭验证待办，之后 MM 可随时直接执行、结果同步回 Space，
+//    用户不用再填 token。验证失败 MM 经 updateConnectionStatus
 //    标「验证未通过」并同步新链接，用户重新填一次。
+// token 健康检查：MM 实测后经 reportTokenHealth 同步 healthy/invalid/unknown
+// 与检查时间；invalid 时降级暂停可执行并提示更换。
 // 安全边界：Space 绝不接收、绝不保存完整 token 或其片段；只存元数据与执行记录。
 // 已认证（registered）记录可更新名称/权限说明/备注（updateRegisteredConnection），其余锁定只读；
 // 更换 token 经 requestKeyReplacement 回到
@@ -14,13 +18,14 @@
 // 「待 MM 同步认证链接」或「填写 token 完成认证」主按钮。
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 
 const placementSchema = z.enum(["bearer", "x_api_key", "custom_header", "query_param"]);
 const statusSchema = z.enum(["pending_registration", "registered", "invalid", "pending_delete"]);
 const opTypeSchema = z.enum(["registration", "verify", "business", "rotate", "revoke", "delete"]);
 const resultSchema = z.enum(["success", "failed", "pending"]);
+const healthSchema = z.enum(["healthy", "invalid", "unknown"]);
 const connectionShape = z.object({
   id: z.number(),
   name: z.string(),
@@ -35,13 +40,21 @@ const connectionShape = z.object({
   authLink: z.string(),
   executable: z.boolean(),
   executableAt: z.string().nullable(),
+  healthStatus: healthSchema,
+  lastCheckedAt: z.string().nullable(),
+  // 进入验证队列的时间（pending verify 待办的创建时间）；不在队列中为 null，
+  // 页面据此显示「等待 MM 验证」时长。
+  pendingVerifySince: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 
 type ConnectionRow = typeof schema.connections.$inferSelect;
 
-function toConnection(row: ConnectionRow): z.infer<typeof connectionShape> {
+function toConnection(
+  row: ConnectionRow,
+  pendingVerifySince: Date | null = null,
+): z.infer<typeof connectionShape> {
   return {
     id: row.id,
     name: row.name,
@@ -56,6 +69,9 @@ function toConnection(row: ConnectionRow): z.infer<typeof connectionShape> {
     authLink: row.authLink,
     executable: row.executable !== 0,
     executableAt: row.executableAt ? row.executableAt.toISOString() : null,
+    healthStatus: row.healthStatus,
+    lastCheckedAt: row.lastCheckedAt ? row.lastCheckedAt.toISOString() : null,
+    pendingVerifySince: pendingVerifySince ? pendingVerifySince.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -92,6 +108,58 @@ async function addRecord(
 function requireOwner(ctx: Ctx) {
   if (ctx.viewer && !ctx.viewer.isOwner) {
     throw new Error("这个操作只能由 Space 本人或 MM 执行");
+  }
+}
+
+/**
+ * 自动验证队列：连接进入待验证状态时生成一条 verify_connection 待办，
+ * MM 经 listPendingOps 读取处理；已有待处理验证待办时不重复生成，
+ * 等待时长从首次进入队列起算。验证通过（markExecutable）自动关闭。
+ */
+async function ensureVerifyOp(ctx: Ctx, connection: ConnectionRow) {
+  const db = ctx.db<typeof schema>();
+  const pending = await db
+    .select()
+    .from(schema.pendingOps)
+    .where(
+      and(
+        eq(schema.pendingOps.type, "verify_connection"),
+        eq(schema.pendingOps.connectionId, connection.id),
+        eq(schema.pendingOps.status, "pending"),
+      ),
+    );
+  if (pending.length > 0) return;
+  await db.insert(schema.pendingOps).values({
+    type: "verify_connection",
+    connectionId: connection.id,
+    payload: JSON.stringify({
+      connectionName: connection.name,
+      service: connection.service,
+      target: connection.target,
+      task: "用户填 token 完成认证后，用已存 token 实测调用验证；成功经 markExecutable 标记可执行（自动关闭本待办），失败经 updateConnectionStatus 标验证未通过并同步新链接",
+    }),
+    status: "pending",
+  });
+}
+
+/** 关闭一条连接的待处理验证待办（验证通过/待删除时）。 */
+async function closeVerifyOps(ctx: Ctx, connectionId: number, resultNote: string) {
+  const db = ctx.db<typeof schema>();
+  const pending = await db
+    .select()
+    .from(schema.pendingOps)
+    .where(
+      and(
+        eq(schema.pendingOps.type, "verify_connection"),
+        eq(schema.pendingOps.connectionId, connectionId),
+        eq(schema.pendingOps.status, "pending"),
+      ),
+    );
+  for (const op of pending) {
+    await db
+      .update(schema.pendingOps)
+      .set({ status: "done", resultNote, completedAt: new Date() })
+      .where(eq(schema.pendingOps.id, op.id));
   }
 }
 
@@ -153,6 +221,104 @@ function toRepoSnapshot(
 }
 
 const MAX_REPO_ENTRIES = 5000;
+
+// 一份仓库清单快照的同步入参：一个 token 可覆盖多个仓库，
+// 每个仓库一份独立快照（按连接 + 仓库名 upsert，互不覆盖）。
+const repoSnapshotInput = z.object({
+  repo: z.string().trim().min(1).max(200),
+  defaultBranch: z.string().trim().max(200).default(""),
+  truncated: z.boolean().default(false),
+  entries: z.array(repoEntryShape).max(MAX_REPO_ENTRIES),
+  note: z.string().trim().max(500).default(""),
+});
+
+/**
+ * 把一份仓库清单快照 upsert 进 Space：同一连接同一仓库只保留最新一份
+ * （更新既有行并清掉历史重复行），不同仓库各存一份、互不影响。
+ * 调用前须已确认连接存在且已认证可执行。
+ */
+async function upsertRepoSnapshot(
+  ctx: Ctx,
+  connection: ConnectionRow,
+  args: z.infer<typeof repoSnapshotInput>,
+): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const fileCount = args.entries.filter((e) => e.type === "blob").length;
+  const values = {
+    connectionId: connection.id,
+    connectionName: connection.name,
+    repo: args.repo,
+    defaultBranch: args.defaultBranch,
+    fileCount,
+    truncated: args.truncated ? 1 : 0,
+    filesJson: JSON.stringify(args.entries),
+    // createdAt 在这里是「最近一次同步时间」，upsert 时刷新。
+    createdAt: new Date(),
+  };
+  const existing = await db
+    .select()
+    .from(schema.repoSnapshots)
+    .where(
+      and(
+        eq(schema.repoSnapshots.connectionId, connection.id),
+        eq(schema.repoSnapshots.repo, args.repo),
+      ),
+    )
+    .orderBy(desc(schema.repoSnapshots.id));
+  const [latest, ...duplicates] = existing;
+  let snapshotId: number;
+  if (latest) {
+    await db
+      .update(schema.repoSnapshots)
+      .set(values)
+      .where(eq(schema.repoSnapshots.id, latest.id));
+    snapshotId = latest.id;
+    for (const duplicate of duplicates) {
+      await db
+        .delete(schema.repoSnapshots)
+        .where(eq(schema.repoSnapshots.id, duplicate.id));
+    }
+  } else {
+    const [snapshot] = await db
+      .insert(schema.repoSnapshots)
+      .values(values)
+      .returning();
+    if (!snapshot) throw new Error("保存清单快照失败，请重试");
+    snapshotId = snapshot.id;
+  }
+  // 快照同步成功说明 token 刚实测可用，顺带刷新健康状态与检查时间。
+  await db
+    .update(schema.connections)
+    .set({ healthStatus: "healthy", lastCheckedAt: new Date() })
+    .where(eq(schema.connections.id, connection.id));
+  await addRecord(ctx, {
+    connectionId: connection.id,
+    connectionName: connection.name,
+    opType: "business",
+    result: "success",
+    note:
+      args.note ||
+      `MM 已用已存 token 直接执行查看仓库文件：仓库 ${args.repo}，默认分支 ${args.defaultBranch || "—"}，共 ${fileCount} 个文件${args.truncated ? "（清单过长已被截断）" : ""}，清单快照已同步到 Space`,
+  });
+  return snapshotId;
+}
+
+/** 取一条已认证可执行的连接，供同步仓库快照前校验。 */
+async function requireExecutableConnection(
+  ctx: Ctx,
+  connectionId: number,
+): Promise<ConnectionRow> {
+  const db = ctx.db<typeof schema>();
+  const [row] = await db
+    .select()
+    .from(schema.connections)
+    .where(eq(schema.connections.id, connectionId));
+  if (!row) throw new Error("这条连接记录不存在，可能已被删除");
+  if (row.status !== "registered" || row.executable === 0) {
+    throw new Error("这条连接尚未认证，不能同步执行结果；请先完成认证并 markExecutable");
+  }
+  return row;
+}
 
 // ---------- 官方连接（只读）：只加入已成功连接的，未连接的不建记录 ----------
 
@@ -229,7 +395,20 @@ export const Actions = {
         .select()
         .from(schema.pendingOps)
         .where(eq(schema.pendingOps.status, "pending"));
-      return { connections: rows.map(toConnection), pendingOpCount: ops.length };
+      const verifySinceByConnection = new Map<number, Date>();
+      for (const op of ops) {
+        if (op.type !== "verify_connection" || op.connectionId == null) continue;
+        const existing = verifySinceByConnection.get(op.connectionId);
+        if (!existing || op.createdAt < existing) {
+          verifySinceByConnection.set(op.connectionId, op.createdAt);
+        }
+      }
+      return {
+        connections: rows.map((row) =>
+          toConnection(row, verifySinceByConnection.get(row.id) ?? null),
+        ),
+        pendingOpCount: ops.length,
+      };
     },
   }),
 
@@ -255,6 +434,7 @@ export const Actions = {
         .values({ ...args, status: "pending_registration" })
         .returning();
       if (!inserted) throw new Error("创建连接记录失败，请重试");
+      await ensureVerifyOp(ctx, inserted);
       await addRecord(ctx, {
         connectionId: inserted.id,
         connectionName: inserted.name,
@@ -547,6 +727,7 @@ export const Actions = {
         .set({ authLink: args.authLink, updatedAt: new Date() })
         .where(eq(schema.connections.id, args.id));
       if (args.authLink) {
+        await ensureVerifyOp(ctx, row);
         await addRecord(ctx, {
           connectionId: row.id,
           connectionName: row.name,
@@ -580,16 +761,20 @@ export const Actions = {
         throw new Error("这条连接处于待删除状态，不能标记为已认证");
       }
       const already = row.executable !== 0;
+      const now = new Date();
       await db
         .update(schema.connections)
         .set({
           status: "registered",
           executable: 1,
-          executableAt: row.executableAt ?? new Date(),
+          executableAt: row.executableAt ?? now,
           authLink: "",
-          updatedAt: new Date(),
+          healthStatus: "healthy",
+          lastCheckedAt: now,
+          updatedAt: now,
         })
         .where(eq(schema.connections.id, args.id));
+      await closeVerifyOps(ctx, row.id, "MM 实测验证成功，已标记可执行");
       await addRecord(ctx, {
         connectionId: row.id,
         connectionName: row.name,
@@ -631,9 +816,11 @@ export const Actions = {
           authLink: "",
           keyPrefix: "",
           keySuffix: "",
+          healthStatus: "unknown",
           updatedAt: new Date(),
         })
         .where(eq(schema.connections.id, args.id));
+      await ensureVerifyOp(ctx, row);
       await addRecord(ctx, {
         connectionId: row.id,
         connectionName: row.name,
@@ -648,58 +835,75 @@ export const Actions = {
 
   saveRepoSnapshot: defineAction({
     description:
-      "供 MM 执行「查看仓库文件」后把文件清单快照同步回 Space（MM 用已存 token 直接调用，用户不用填 token）；只含清单，不含 token。",
+      "供 MM 执行「查看仓库文件」后把一个仓库的文件清单快照同步回 Space（MM 用已存 token 直接调用，用户不用填 token）；按连接+仓库 upsert，一个 token 覆盖多个仓库时每个仓库一份独立快照、互不覆盖；只含清单，不含 token。",
     request: z.object({
       connectionId: z.number().int().positive(),
-      repo: z.string().trim().min(1).max(200),
-      defaultBranch: z.string().trim().max(200).default(""),
-      truncated: z.boolean().default(false),
-      entries: z.array(repoEntryShape).max(MAX_REPO_ENTRIES),
-      note: z.string().trim().max(500).default(""),
+      ...repoSnapshotInput.shape,
     }),
     response: z.object({ ok: z.boolean(), snapshotId: z.number() }),
     async handler(ctx, args) {
       requireOwner(ctx);
-      const db = ctx.db<typeof schema>();
-      const [row] = await db
-        .select()
-        .from(schema.connections)
-        .where(eq(schema.connections.id, args.connectionId));
-      if (!row) throw new Error("这条连接记录不存在，可能已被删除");
-      if (row.status !== "registered" || row.executable === 0) {
-        throw new Error("这条连接尚未认证，不能同步执行结果；请先完成认证并 markExecutable");
-      }
-      const fileCount = args.entries.filter((e) => e.type === "blob").length;
-      const [snapshot] = await db
-        .insert(schema.repoSnapshots)
-        .values({
-          connectionId: row.id,
-          connectionName: row.name,
-          repo: args.repo,
-          defaultBranch: args.defaultBranch,
-          fileCount,
-          truncated: args.truncated ? 1 : 0,
-          filesJson: JSON.stringify(args.entries),
-        })
-        .returning();
-      if (!snapshot) throw new Error("保存清单快照失败，请重试");
-      await addRecord(ctx, {
-        connectionId: row.id,
-        connectionName: row.name,
-        opType: "business",
-        result: "success",
-        note:
-          args.note ||
-          `MM 已用已存 token 直接执行查看仓库文件：仓库 ${args.repo}，默认分支 ${args.defaultBranch || "—"}，共 ${fileCount} 个文件${args.truncated ? "（清单过长已被截断）" : ""}，清单快照已同步到 Space`,
-      });
+      const row = await requireExecutableConnection(ctx, args.connectionId);
+      const snapshotId = await upsertRepoSnapshot(ctx, row, args);
       ctx.invalidateQueries();
-      return { ok: true, snapshotId: snapshot.id };
+      return { ok: true, snapshotId };
+    },
+  }),
+
+  saveRepoSnapshots: defineAction({
+    description:
+      "供 MM 一次把多个仓库的文件清单快照同步回 Space（每个仓库按连接+仓库 upsert、独立保存）；只含清单，不含 token。",
+    request: z.object({
+      connectionId: z.number().int().positive(),
+      snapshots: z.array(repoSnapshotInput).min(1).max(50),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      count: z.number(),
+      snapshotIds: z.array(z.number()),
+    }),
+    async handler(ctx, args) {
+      requireOwner(ctx);
+      const row = await requireExecutableConnection(ctx, args.connectionId);
+      const snapshotIds: number[] = [];
+      for (const snapshot of args.snapshots) {
+        snapshotIds.push(await upsertRepoSnapshot(ctx, row, snapshot));
+      }
+      ctx.invalidateQueries();
+      return { ok: true, count: snapshotIds.length, snapshotIds };
+    },
+  }),
+
+  listRepoSnapshots: defineAction({
+    description:
+      "列出一条连接的全部仓库文件清单快照（每个仓库最新一份，按仓库名排序；同步了几个仓库就返回几个）；只含文件清单，不含 token。",
+    request: z.object({
+      connectionId: z.number().int().positive(),
+    }),
+    response: z.object({ snapshots: z.array(repoSnapshotShape) }),
+    async handler(ctx, args) {
+      requireOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.repoSnapshots)
+        .where(eq(schema.repoSnapshots.connectionId, args.connectionId))
+        .orderBy(desc(schema.repoSnapshots.id));
+      // 历史数据可能同一仓库有多份：只保留最新一份。
+      const latestByRepo = new Map<string, (typeof rows)[number]>();
+      for (const row of rows) {
+        if (!latestByRepo.has(row.repo)) latestByRepo.set(row.repo, row);
+      }
+      const snapshots = [...latestByRepo.values()]
+        .sort((a, b) => a.repo.localeCompare(b.repo))
+        .map(toRepoSnapshot);
+      return { snapshots };
     },
   }),
 
   getRepoSnapshot: defineAction({
     description:
-      "读取最新一份仓库文件清单快照（可按连接 id 指定，不传则取全部最新）；只含文件清单，不含 token。",
+      "读取最新一份仓库文件清单快照（可按连接 id 指定，不传则取全部最新）；多仓库请用 listRepoSnapshots；只含文件清单，不含 token。",
     request: z.object({
       connectionId: z.number().int().positive().optional(),
     }),
@@ -712,9 +916,11 @@ export const Actions = {
         args.connectionId !== undefined
           ? await query
               .where(eq(schema.repoSnapshots.connectionId, args.connectionId))
-              .orderBy(desc(schema.repoSnapshots.id))
+              .orderBy(desc(schema.repoSnapshots.createdAt), desc(schema.repoSnapshots.id))
               .limit(1)
-          : await query.orderBy(desc(schema.repoSnapshots.id)).limit(1);
+          : await query
+              .orderBy(desc(schema.repoSnapshots.createdAt), desc(schema.repoSnapshots.id))
+              .limit(1);
       const [row] = rows;
       return { snapshot: row ? toRepoSnapshot(row) : null };
     },
@@ -819,13 +1025,13 @@ export const Actions = {
   }),
 
   listPendingOps: defineAction({
-    description: "供 MM 读取待执行操作：删除连接后生成的跟进项（确认 Muse 设置解除关联 + 服务方撤销 token），处理完经 completeOp 回写。",
+    description: "供 MM 读取待执行操作：自动验证队列（verify_connection，连接待验证时生成）与删除跟进项（确认 Muse 设置解除关联 + 服务方撤销 token）；验证成功经 markExecutable 自动关闭验证待办，其余处理完经 completeOp 回写。",
     request: z.object({}),
     response: z.object({
       ops: z.array(
         z.object({
           id: z.number(),
-          type: z.enum(["create_key_connection", "delete_key_connection"]),
+          type: z.enum(["create_key_connection", "delete_key_connection", "verify_connection"]),
           connectionId: z.number().nullable(),
           payload: z.string(),
           status: z.enum(["pending", "done", "failed"]),
@@ -877,6 +1083,20 @@ export const Actions = {
           "已认证状态只能经 markExecutable 进入（MM 用已存 token 实测验证成功后标记）",
         );
       }
+      if (op.type === "verify_connection" && args.result === "success") {
+        const [target] =
+          op.connectionId != null
+            ? await db
+                .select()
+                .from(schema.connections)
+                .where(eq(schema.connections.id, op.connectionId))
+            : [];
+        if (!target || target.executable === 0) {
+          throw new Error(
+            "验证成功请经 markExecutable 标记可执行（会自动关闭验证队列待办），不要直接关闭待办",
+          );
+        }
+      }
       let connectionName = "未知连接";
       try {
         const payload: unknown = JSON.parse(op.payload);
@@ -919,7 +1139,12 @@ export const Actions = {
       await addRecord(ctx, {
         connectionId: op.connectionId,
         connectionName,
-        opType: op.type === "create_key_connection" ? "registration" : "delete",
+        opType:
+          op.type === "create_key_connection"
+            ? "registration"
+            : op.type === "verify_connection"
+              ? "verify"
+              : "delete",
         result: args.result,
         note:
           args.note ||
@@ -927,9 +1152,13 @@ export const Actions = {
             ? args.result === "success"
               ? "MM 已完成登记处理"
               : "登记处理失败"
-            : args.result === "success"
-              ? "MM 已完成删除处理；token 失效以服务方撤销为准"
-              : "删除处理失败"),
+            : op.type === "verify_connection"
+              ? args.result === "success"
+                ? "MM 已完成验证处理"
+                : "验证处理失败"
+              : args.result === "success"
+                ? "MM 已完成删除处理；token 失效以服务方撤销为准"
+                : "删除处理失败"),
       });
       ctx.invalidateQueries();
       return { ok: true };
@@ -967,6 +1196,76 @@ export const Actions = {
     },
   }),
 
+  reportTokenHealth: defineAction({
+    description:
+      "供 MM 健康检查后同步 token 健康状态（healthy/invalid/unknown）与检查时间：invalid 时降级暂停可执行、页面提示更换并重新进入验证队列；healthy 且此前已验证过的恢复可执行；只记状态，不含 token。",
+    request: z.object({
+      id: z.number().int().positive(),
+      health: healthSchema,
+      note: z.string().trim().max(500).default(""),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      requireOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const [row] = await db
+        .select()
+        .from(schema.connections)
+        .where(eq(schema.connections.id, args.id));
+      if (!row) throw new Error("这条连接记录不存在，可能已被删除");
+      if (row.status === "pending_delete") {
+        throw new Error("这条连接处于待删除状态，不能同步健康状态");
+      }
+      const now = new Date();
+      // invalid 降级：暂停可执行（状态保持 registered，用户走「更换 token」；
+      // 尚未认证的连接本就不可执行，只记健康）。healthy 恢复：仅此前验证
+      // 通过（executableAt 有值）且已注册的连接恢复可执行，首次验证仍走
+      // markExecutable，不借健康检查绕过状态机。
+      const executable =
+        args.health === "invalid"
+          ? 0
+          : args.health === "healthy" &&
+              row.status === "registered" &&
+              row.executableAt !== null
+            ? 1
+            : row.executable;
+      await db
+        .update(schema.connections)
+        .set({
+          healthStatus: args.health,
+          lastCheckedAt: now,
+          executable,
+          updatedAt: now,
+        })
+        .where(eq(schema.connections.id, args.id));
+      if (args.health === "invalid") {
+        await ensureVerifyOp(ctx, row);
+      } else if (args.health === "healthy" && executable !== 0) {
+        await closeVerifyOps(ctx, row.id, "健康检查通过，token 可用");
+      }
+      await addRecord(ctx, {
+        connectionId: row.id,
+        connectionName: row.name,
+        opType: "verify",
+        result:
+          args.health === "healthy"
+            ? "success"
+            : args.health === "invalid"
+              ? "failed"
+              : "pending",
+        note:
+          args.note ||
+          (args.health === "healthy"
+            ? "MM 健康检查通过，token 可用"
+            : args.health === "invalid"
+              ? "MM 健康检查发现 token 已失效，已降级暂停执行，请更换 token"
+              : "MM 健康检查未能确认 token 状态"),
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
   updateConnectionStatus: defineAction({
     description:
       "供 MM 更新一条连接的状态（待认证/验证未通过/待删除），并记一条执行记录；已认证只能经 markExecutable 进入，本动作传 registered 会被拒绝；验证失败时标 invalid 并经 setAuthLink 同步新链接让用户重新填一次。UI 不暴露本动作。",
@@ -989,6 +1288,7 @@ export const Actions = {
           "已认证状态只能经 markExecutable 进入（MM 用已存 token 实测验证成功后标记）",
         );
       }
+      const now = new Date();
       await db
         .update(schema.connections)
         .set({
@@ -997,9 +1297,22 @@ export const Actions = {
           executable: 0,
           executableAt: null,
           authLink: "",
-          updatedAt: new Date(),
+          // 验证未通过即 token 不健康；回到待认证等待重新填写，健康未知；
+          // 待删除保持原健康记录。
+          ...(args.status === "invalid"
+            ? { healthStatus: "invalid" as const, lastCheckedAt: now }
+            : args.status === "pending_registration"
+              ? { healthStatus: "unknown" as const }
+              : {}),
+          updatedAt: now,
         })
         .where(eq(schema.connections.id, args.id));
+      if (args.status === "pending_delete") {
+        await closeVerifyOps(ctx, row.id, "连接待删除，验证队列待办关闭");
+      } else {
+        // 回到待验证（待认证/验证未通过）重新进入自动验证队列。
+        await ensureVerifyOp(ctx, row);
+      }
       const statusLabel: Record<z.infer<typeof statusSchema>, string> = {
         pending_registration: "待认证",
         registered: "已认证",

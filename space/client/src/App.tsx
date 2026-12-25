@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import {
+  AlertTriangle,
   BadgeCheck,
   CheckCircle2,
   Clock,
@@ -144,6 +145,21 @@ const en = {
   permissionLabel: "Permissions",
   noteLabel: "Notes",
   hintAfterEnter: "Tell MM once you have entered it — after verification it can run directly.",
+  waitingVerify: (duration: string) => `Waiting for MM verification · waiting ${duration}`,
+  durationJustNow: "just now",
+  durationMinutes: (n: number) => `${n} min`,
+  durationHours: (h: number, m: number) => (m ? `${h}h ${m}m` : `${h}h`),
+  durationDays: (d: number, h: number) => (h ? `${d}d ${h}h` : `${d}d`),
+  statusTokenInvalid: "Token invalid · replace token",
+  healthHealthy: (time: string) => `Token healthy · checked ${time}`,
+  healthInvalid: "Token invalid — execution paused. Replace the token to restore it.",
+  healthUnknownChecked: (time: string) => `Token health unknown · last checked ${time}`,
+  healthLabel: "Token health",
+  healthHealthyValue: "Healthy",
+  healthInvalidValue: "Invalid",
+  healthUnknownValue: "Unknown",
+  lastCheckedLabel: "Last checked",
+  waitingVerifyLabel: "Verification queue",
   verifiedByMm: (time: string) => `Verified by MM${time ? ` (${time})` : ""}`,
   preview: "Preview",
   viewRepoFiles: "Repo files",
@@ -169,6 +185,13 @@ const en = {
   deleteStep2: "Muse settings: unlink the custom connector;",
   deleteStep3: (service: string) => `${service}: revoke this token`,
   confirmDelete: "Delete",
+  presetLabel: "Service preset",
+  presetHint: "Fills service, target, and placement — you can still edit them.",
+  presetSelfHosted: "Self-hosted X-API-Key",
+  presetCustom: "Custom",
+  presetHeadersLabel: "Required headers",
+  presetPermissionLabel: "Permission granularity",
+  presetVerifyLabel: "Suggested verification",
   createTitle: "Add token connection",
   createIntro:
     "Details only — no token here. After registering, MM syncs an auth link and you enter the token once to authenticate.",
@@ -210,18 +233,20 @@ const en = {
   verifiedAtLabel: "Verified at",
   updatedAtLabel: "Updated at",
   recordsForConnection: "Execution log for this connection",
-  snapshotTitle: "Repo file list snapshot",
-  loadingSnapshot: "Loading file list snapshot…",
+  snapshotTitle: "Repo snapshots",
+  loadingSnapshot: "Loading file list snapshots…",
   noSnapshotHint: "No snapshot yet — ask MM to read it.",
   defaultBranch: (branch: string) => `default branch ${branch}`,
   fileCount: (n: number) => `${n} files`,
   truncated: " (truncated)",
   repoEmpty: "This repository is empty",
+  repoSwitcherAria: "Switch repository",
   repoFilesTitle: (name: string) => `Repo files · ${name}`,
-  repoFilesIntro: (slug: string) =>
-    `MM reads ${slug} with the stored token and syncs the snapshot here. Ask MM for the latest list.`,
+  repoFilesIntro:
+    "MM reads repositories with the stored token and syncs each snapshot here. Ask MM for the latest list.",
   noSnapshotTitle: "No file list snapshot yet",
-  noSnapshotBody: (slug: string) => `Ask MM to read ${slug}.`,
+  noSnapshotBody: (slug: string) =>
+    slug ? `Ask MM to read ${slug}.` : "Ask MM to read a repository with this token.",
   searchPathAria: "Search file paths",
   searchPathPlaceholder: "Search file paths…",
   clearPathSearch: "Clear path search",
@@ -307,6 +332,21 @@ const zh: typeof en = {
   permissionLabel: "权限说明",
   noteLabel: "备注",
   hintAfterEnter: "填完告诉 MM，MM 验证通过后即可执行",
+  waitingVerify: (duration) => `等待 MM 验证 · 已等待 ${duration}`,
+  durationJustNow: "刚刚",
+  durationMinutes: (n) => `${n} 分钟`,
+  durationHours: (h, m) => (m ? `${h} 小时 ${m} 分钟` : `${h} 小时`),
+  durationDays: (d, h) => (h ? `${d} 天 ${h} 小时` : `${d} 天`),
+  statusTokenInvalid: "token 已失效 · 请更换",
+  healthHealthy: (time) => `token 健康 · 检查于 ${time}`,
+  healthInvalid: "token 已失效，已暂停执行；更换 token 后恢复",
+  healthUnknownChecked: (time) => `token 健康未知 · 上次检查 ${time}`,
+  healthLabel: "token 健康",
+  healthHealthyValue: "健康",
+  healthInvalidValue: "已失效",
+  healthUnknownValue: "未知",
+  lastCheckedLabel: "上次检查",
+  waitingVerifyLabel: "验证队列",
   verifiedByMm: (time) => `MM 验证通过${time ? `（${time}）` : ""}`,
   preview: "预览",
   viewRepoFiles: "查看仓库文件",
@@ -330,6 +370,13 @@ const zh: typeof en = {
   deleteStep2: "Muse 设置：解除自定义连接器关联；",
   deleteStep3: (service) => `${service}：撤销这个 token`,
   confirmDelete: "确认删除",
+  presetLabel: "服务预设",
+  presetHint: "自动填服务、目标地址与放置方式，填后仍可修改",
+  presetSelfHosted: "自建 X-API-Key",
+  presetCustom: "自定义",
+  presetHeadersLabel: "必需头",
+  presetPermissionLabel: "权限粒度",
+  presetVerifyLabel: "验证端点建议",
   createTitle: "新增 token 连接",
   createIntro: "只填信息，不填 token。登记后 MM 同步认证链接，你填一次 token 完成认证",
   nameLabel: "名称",
@@ -373,10 +420,11 @@ const zh: typeof en = {
   fileCount: (n) => `${n} 个文件`,
   truncated: "（已截断）",
   repoEmpty: "仓库为空",
+  repoSwitcherAria: "切换仓库",
   repoFilesTitle: (name) => `查看仓库文件 · ${name}`,
-  repoFilesIntro: (slug) => `MM 用已存 token 读取 ${slug}，快照同步到这里。需要最新清单告诉 MM`,
+  repoFilesIntro: "MM 用已存 token 读取仓库，每个仓库的快照独立同步到这里。需要最新清单告诉 MM",
   noSnapshotTitle: "还没有清单快照",
-  noSnapshotBody: (slug) => `告诉 MM 读取 ${slug} 即可`,
+  noSnapshotBody: (slug) => (slug ? `告诉 MM 读取 ${slug} 即可` : "告诉 MM 用这个 token 读取仓库即可"),
   searchPathAria: "搜索文件路径",
   searchPathPlaceholder: "搜索文件路径…",
   clearPathSearch: "清空路径搜索",
@@ -432,6 +480,7 @@ const STATUS_STYLE: Record<Status, string> = {
 
 /** 卡片/详情的状态文案：明确当前卡在哪一步、用户下一步做什么，不含糊。 */
 function statusLabelOf(c: Connection, t: Strings): string {
+  if (c.healthStatus === "invalid") return t.statusTokenInvalid;
   if (c.executable) return t.statusVerified;
   if (c.status === "pending_delete") return t.statusPendingDelete;
   if (c.status === "invalid") return t.statusInvalid;
@@ -441,6 +490,9 @@ function statusLabelOf(c: Connection, t: Strings): string {
 }
 
 function statusStyleOf(c: Connection): string {
+  if (c.healthStatus === "invalid") {
+    return "bg-red-50 text-red-700 ring-red-200 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-900";
+  }
   if (!c.executable && c.status !== "invalid" && c.status !== "pending_delete") {
     return "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900";
   }
@@ -643,6 +695,17 @@ function formatSize(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+/** 等待时长文案（验证队列）：刚刚 / 分钟 / 小时 / 天。 */
+function formatWaitingDuration(sinceIso: string, t: Strings): string {
+  const diffMs = Math.max(0, Date.now() - new Date(sinceIso).getTime());
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 1) return t.durationJustNow;
+  if (minutes < 60) return t.durationMinutes(minutes);
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t.durationHours(hours, minutes % 60);
+  return t.durationDays(Math.floor(hours / 24), hours % 24);
+}
+
 /** 保留数据里的 owner/repo（GitHub 仓库标识，不展示），没有则为空；用于判断仓库文件入口。 */
 function repoSlugOf(connection: Connection): string {
   const match = connection.project.match(/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/);
@@ -652,18 +715,15 @@ function repoSlugOf(connection: Connection): string {
   return owner && repo ? `${owner}/${repo}` : "";
 }
 
-/** 已认证的 GitHub 连接且关联了仓库，才有查看仓库文件入口。 */
+/** 已认证的 GitHub 连接才有查看仓库文件入口。 */
 function canViewRepoFiles(connection: Connection): boolean {
   const isGitHub =
     /github/i.test(connection.service) || /github\.com/i.test(connection.target);
   // 只有「已认证」后才出现执行入口：MM 用已存 token 直接执行，
   // 清单快照同步回 Space 在这里看，用户不用再填 token。
-  return (
-    connection.status === "registered" &&
-    connection.executable &&
-    isGitHub &&
-    repoSlugOf(connection) !== ""
-  );
+  // 一个 token 可覆盖多个仓库：展示哪些仓库由已同步的快照决定，
+  // 同步了几个展示几个，不写死仓库数量或名称。
+  return connection.status === "registered" && connection.executable && isGitHub;
 }
 
 const inputClass =
@@ -778,7 +838,7 @@ export function App() {
         connectionsQuery.refetch({ throwOnError: true }),
         recordsQuery.refetch({ throwOnError: true }),
         officialQuery.refetch({ throwOnError: true }),
-        queryClient.invalidateQueries({ queryKey: ["repoSnapshot"] }),
+        queryClient.invalidateQueries({ queryKey: ["repoSnapshots"] }),
       ]);
       setNotice({ kind: "ok", text: t.refreshed });
     } catch (e) {
@@ -809,7 +869,7 @@ export function App() {
       void queryClient.invalidateQueries({ queryKey: ["connections"] });
       void queryClient.invalidateQueries({ queryKey: ["records"] });
       void queryClient.invalidateQueries({ queryKey: ["officialConnections"] });
-      void queryClient.invalidateQueries({ queryKey: ["repoSnapshot"] });
+      void queryClient.invalidateQueries({ queryKey: ["repoSnapshots"] });
     };
     const timer = window.setInterval(tick, 15000);
     // 在新页面填完 token 切回来时立刻刷新，不用等下一个 15 秒。
@@ -1221,22 +1281,40 @@ export function App() {
                     )}
                   </dl>
 
-                  {((!c.executable && c.status !== "pending_delete" && c.authLink) ||
-                    c.executable) && (
-                    <div className="mt-3">
-                      {!c.executable && c.status !== "pending_delete" && c.authLink && (
-                        <p className="text-sm leading-relaxed text-[var(--dim)]">
-                          {t.hintAfterEnter}
-                        </p>
-                      )}
-                      {c.executable && (
-                        <p className="flex items-center gap-1.5 text-sm leading-relaxed text-[var(--dim)]">
-                          <Zap size={14} className="shrink-0" />
-                          {t.verifiedByMm(c.executableAt ? formatTime(c.executableAt, lang) : "")}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                  <div className="mt-3 space-y-1.5">
+                    {!c.executable && c.status !== "pending_delete" && (
+                      <p className="flex items-center gap-1.5 text-sm leading-relaxed text-amber-700 dark:text-amber-300">
+                        <Clock size={14} className="shrink-0" />
+                        {t.waitingVerify(
+                          formatWaitingDuration(c.pendingVerifySince ?? c.createdAt, t),
+                        )}
+                      </p>
+                    )}
+                    {!c.executable && c.status !== "pending_delete" && c.authLink && (
+                      <p className="text-sm leading-relaxed text-[var(--dim)]">
+                        {t.hintAfterEnter}
+                      </p>
+                    )}
+                    {c.executable && (
+                      <p className="flex items-center gap-1.5 text-sm leading-relaxed text-[var(--dim)]">
+                        <Zap size={14} className="shrink-0" />
+                        {t.verifiedByMm(c.executableAt ? formatTime(c.executableAt, lang) : "")}
+                      </p>
+                    )}
+                    {c.healthStatus === "invalid" ? (
+                      <p className="flex items-center gap-1.5 text-sm leading-relaxed text-red-600 dark:text-red-400">
+                        <AlertTriangle size={14} className="shrink-0" />
+                        {t.healthInvalid}
+                      </p>
+                    ) : c.lastCheckedAt ? (
+                      <p className="flex items-center gap-1.5 text-sm leading-relaxed text-[var(--dim)]">
+                        <ShieldCheck size={14} className="shrink-0" />
+                        {c.healthStatus === "healthy"
+                          ? t.healthHealthy(formatTime(c.lastCheckedAt, lang))
+                          : t.healthUnknownChecked(formatTime(c.lastCheckedAt, lang))}
+                      </p>
+                    ) : null}
+                  </div>
 
                   <div className="mt-4 flex flex-wrap gap-2">
                     {c.status === "pending_delete" ? (
@@ -1498,6 +1576,105 @@ export function App() {
   );
 }
 
+/**
+ * 服务预设模板：各平台 api-key 差异不同——放置方式、额外必需头、
+ * 权限粒度、验证端点都按平台给出；选中自动填充且可改，
+ * 权限粒度提示只作输入提示展示，不替用户写进记录。
+ */
+type PresetKey = "github" | "openrouter" | "notion" | "stripe" | "self_hosted" | "custom";
+type ServicePreset = {
+  key: Exclude<PresetKey, "custom">;
+  service: string;
+  target: string;
+  placement: Placement;
+  placementDetail: string;
+  headers: { en: string; zh: string };
+  permission: { en: string; zh: string };
+  verify: { en: string; zh: string };
+};
+const SERVICE_PRESETS: ServicePreset[] = [
+  {
+    key: "github",
+    service: "GitHub",
+    target: "api.github.com",
+    placement: "bearer",
+    placementDetail: "",
+    headers: { en: "Authorization: Bearer <token>", zh: "Authorization: Bearer <token>" },
+    permission: {
+      en: "Fine-grained token: limit to selected repositories, per-permission (contents, issues, pull requests…), with expiry",
+      zh: "Fine-grained token：可限定单个/选定仓库、逐项权限（Contents、Issues、Pull requests…）、设过期时间",
+    },
+    verify: {
+      en: "GET /user, or GET /repos/{owner}/{repo} for the scoped repository",
+      zh: "GET /user，或对限定仓库 GET /repos/{owner}/{repo}",
+    },
+  },
+  {
+    key: "openrouter",
+    service: "OpenRouter",
+    target: "openrouter.ai/api/v1",
+    placement: "bearer",
+    placementDetail: "",
+    headers: { en: "Authorization: Bearer <token>", zh: "Authorization: Bearer <token>" },
+    permission: {
+      en: "Credit-based key: set a credit limit per key; model/provider access follows account settings",
+      zh: "额度型 key：可给每个 key 设额度上限；可用模型/供应商随账号设置",
+    },
+    verify: {
+      en: "GET /api/v1/auth/key (returns key label, usage, and limit)",
+      zh: "GET /api/v1/auth/key（返回 key 名称、用量与额度）",
+    },
+  },
+  {
+    key: "notion",
+    service: "Notion",
+    target: "api.notion.com",
+    placement: "bearer",
+    placementDetail: "Notion-Version header required",
+    headers: {
+      en: "Authorization: Bearer <token> + Notion-Version (e.g. 2022-06-28)",
+      zh: "Authorization: Bearer <token> + Notion-Version（如 2022-06-28）",
+    },
+    permission: {
+      en: "Integration token: only pages/databases explicitly shared with the integration are accessible",
+      zh: "Integration token：只能访问明确共享给该 integration 的页面/数据库（按页面授权）",
+    },
+    verify: { en: "GET /v1/users/me", zh: "GET /v1/users/me" },
+  },
+  {
+    key: "stripe",
+    service: "Stripe",
+    target: "api.stripe.com",
+    placement: "bearer",
+    placementDetail: "",
+    headers: { en: "Authorization: Bearer <token>", zh: "Authorization: Bearer <token>" },
+    permission: {
+      en: "Prefer a restricted key (rk_…) with per-resource permissions; test keys (sk_test_…) and live keys (sk_live_…) are separate — never mix them",
+      zh: "优先受限 key（rk_…）按资源逐项授权；测试 key（sk_test_…）与正式 key（sk_live_…）分开，不要混用",
+    },
+    verify: {
+      en: "A read endpoint within the key's resource permissions, e.g. GET /v1/charges?limit=1",
+      zh: "key 资源权限内的只读端点，如 GET /v1/charges?limit=1",
+    },
+  },
+  {
+    key: "self_hosted",
+    service: "",
+    target: "",
+    placement: "x_api_key",
+    placementDetail: "X-API-Key",
+    headers: { en: "X-API-Key: <token> (custom domain)", zh: "X-API-Key: <token>（自定义域名）" },
+    permission: {
+      en: "Defined by your backend: scope the key to specific endpoints/actions and set expiry if supported",
+      zh: "由你的后端定义：尽量限定到具体接口/操作，支持的话设过期时间",
+    },
+    verify: {
+      en: "A read-only authenticated endpoint on your backend (not a public health check)",
+      zh: "后端一个需鉴权的只读端点（不要用公开的健康检查冒充验证）",
+    },
+  },
+];
+
 function CreateForm({
   pending,
   onClose,
@@ -1516,6 +1693,20 @@ function CreateForm({
   const [permissionNote, setPermissionNote] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [preset, setPreset] = useState<PresetKey>("custom");
+  const activePreset = SERVICE_PRESETS.find((item) => item.key === preset) ?? null;
+
+  // 选预设自动填充服务/目标/放置方式/必需头说明，填后仍可改；
+  // 手动改这些字段即视为自定义，预设说明面板随之收起。
+  const applyPreset = (key: PresetKey) => {
+    setPreset(key);
+    const found = SERVICE_PRESETS.find((item) => item.key === key);
+    if (!found) return;
+    setService(found.service);
+    setTarget(found.target);
+    setPlacement(found.placement);
+    setPlacementDetail(found.placementDetail);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -1550,6 +1741,55 @@ function CreateForm({
       </p>
       <form onSubmit={submit} className="space-y-4">
         <div>
+          <span className={labelClass}>{t.presetLabel}</span>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.presetLabel}>
+            {SERVICE_PRESETS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={preset === item.key}
+                onClick={() => applyPreset(item.key)}
+                className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                  preset === item.key
+                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                    : "border border-[var(--border)] text-[var(--dim)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
+                }`}
+              >
+                {item.key === "self_hosted" ? t.presetSelfHosted : item.service}
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-pressed={preset === "custom"}
+              onClick={() => applyPreset("custom")}
+              className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                preset === "custom"
+                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                  : "border border-[var(--border)] text-[var(--dim)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
+              }`}
+            >
+              {t.presetCustom}
+            </button>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">{t.presetHint}</p>
+          {activePreset && (
+            <dl className="mt-2.5 space-y-1.5 rounded-3xl bg-[var(--surface-alt)] px-4 py-3 text-[13px] leading-relaxed">
+              <div className="flex gap-2">
+                <dt className="w-24 shrink-0 text-[var(--dim)]">{t.presetHeadersLabel}</dt>
+                <dd className="min-w-0 font-mono text-xs leading-5">{activePreset.headers[lang]}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-24 shrink-0 text-[var(--dim)]">{t.presetPermissionLabel}</dt>
+                <dd className="min-w-0">{activePreset.permission[lang]}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-24 shrink-0 text-[var(--dim)]">{t.presetVerifyLabel}</dt>
+                <dd className="min-w-0">{activePreset.verify[lang]}</dd>
+              </div>
+            </dl>
+          )}
+        </div>
+        <div>
           <label htmlFor="create-name" className={labelClass}>
             {t.nameLabel} *
           </label>
@@ -1572,7 +1812,10 @@ function CreateForm({
               {...FIELDS.createConnection.service}
               className={inputClass}
               value={service}
-              onChange={(e) => setService(e.target.value)}
+              onChange={(e) => {
+                setService(e.target.value);
+                setPreset("custom");
+              }}
               placeholder={t.servicePlaceholder}
             />
           </div>
@@ -1585,7 +1828,10 @@ function CreateForm({
               {...FIELDS.createConnection.target}
               className={`${inputClass} font-mono text-[13px]`}
               value={target}
-              onChange={(e) => setTarget(e.target.value)}
+              onChange={(e) => {
+                setTarget(e.target.value);
+                setPreset("custom");
+              }}
               placeholder={t.targetPlaceholder}
             />
           </div>
@@ -1599,7 +1845,10 @@ function CreateForm({
               id="create-placement"
               className={inputClass}
               value={placement}
-              onChange={(e) => setPlacement(e.target.value as Placement)}
+              onChange={(e) => {
+                setPlacement(e.target.value as Placement);
+                setPreset("custom");
+              }}
             >
               <option value="bearer">{t.placementBearer}</option>
               <option value="x_api_key">{t.placementXApiKey}</option>
@@ -1616,7 +1865,10 @@ function CreateForm({
               {...FIELDS.createConnection.placementDetail}
               className={inputClass}
               value={placementDetail}
-              onChange={(e) => setPlacementDetail(e.target.value)}
+              onChange={(e) => {
+                setPlacementDetail(e.target.value);
+                setPreset("custom");
+              }}
               placeholder={t.placementDetailPlaceholder}
             />
           </div>
@@ -1631,7 +1883,7 @@ function CreateForm({
             className={`${inputClass} min-h-20 resize-y`}
             value={permissionNote}
             onChange={(e) => setPermissionNote(e.target.value)}
-            placeholder={t.permissionPlaceholder}
+            placeholder={activePreset ? activePreset.permission[lang] : t.permissionPlaceholder}
           />
         </div>
         <div>
@@ -1955,12 +2207,6 @@ function ViewDetail({
 }) {
   const { lang, t } = useLang();
   const showSnapshot = canViewRepoFiles(connection);
-  const snapshotQuery = useQuery({
-    queryKey: ["repoSnapshot", connection.id],
-    queryFn: () => api.getRepoSnapshot({ connectionId: connection.id }),
-    enabled: showSnapshot,
-  });
-  const snapshot = snapshotQuery.data?.snapshot ?? null;
   const rows: { label: string; value: ReactNode }[] = [
     {
       label: t.statusLabel,
@@ -1987,6 +2233,28 @@ function ViewDetail({
     ...(connection.note ? [{ label: t.noteLabel, value: connection.note }] : []),
     ...(connection.executable && connection.executableAt
       ? [{ label: t.verifiedAtLabel, value: formatTime(connection.executableAt, lang) }]
+      : []),
+    {
+      label: t.healthLabel,
+      value:
+        connection.healthStatus === "healthy"
+          ? t.healthHealthyValue
+          : connection.healthStatus === "invalid"
+            ? t.healthInvalidValue
+            : t.healthUnknownValue,
+    },
+    ...(connection.lastCheckedAt
+      ? [{ label: t.lastCheckedLabel, value: formatTime(connection.lastCheckedAt, lang) }]
+      : []),
+    ...(!connection.executable && connection.status !== "pending_delete"
+      ? [
+          {
+            label: t.waitingVerifyLabel,
+            value: t.waitingVerify(
+              formatWaitingDuration(connection.pendingVerifySince ?? connection.createdAt, t),
+            ),
+          },
+        ]
       : []),
     { label: t.updatedAtLabel, value: formatTime(connection.updatedAt, lang) },
   ];
@@ -2067,47 +2335,7 @@ function ViewDetail({
       {showSnapshot && (
         <>
           <h3 className="mt-6 text-sm font-semibold">{t.snapshotTitle}</h3>
-          {snapshotQuery.isPending ? (
-            <p className="mt-2 text-sm text-[var(--dim)]">{t.loadingSnapshot}</p>
-          ) : !snapshot ? (
-            <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
-              {t.noSnapshotHint}
-            </p>
-          ) : (
-            <>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
-                {snapshot.repo}
-                {snapshot.defaultBranch ? ` · ${t.defaultBranch(snapshot.defaultBranch)}` : ""} ·{" "}
-                {t.fileCount(snapshot.fileCount)}
-                {snapshot.truncated ? t.truncated : ""} · {formatTime(snapshot.createdAt, lang)}
-              </p>
-              {snapshot.entries.length === 0 ? (
-                <p className="mt-2 text-sm text-[var(--dim)]">{t.repoEmpty}</p>
-              ) : (
-              <ul className="mt-2 max-h-[32dvh] space-y-1 overflow-y-auto rounded-3xl border border-[var(--border)] p-2">
-                {snapshot.entries.map((entry) => (
-                  <li
-                    key={`${entry.type}:${entry.path}`}
-                    className="flex items-center gap-2.5 rounded-2xl px-3 py-1.5 text-sm transition hover:bg-[var(--surface-alt)]"
-                  >
-                    {entry.type === "tree" ? (
-                      <Folder size={15} className="shrink-0 text-[var(--dim)]" />
-                    ) : (
-                      <File size={15} className="shrink-0 text-[var(--dim)]" />
-                    )}
-                    <span className="min-w-0 flex-1 break-all font-mono text-[13px] leading-5">
-                      {entry.path}
-                      {entry.type === "tree" ? "/" : ""}
-                    </span>
-                    {entry.size !== null && (
-                      <span className="shrink-0 text-xs text-[var(--dim)]">{formatSize(entry.size)}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              )}
-            </>
-          )}
+          <RepoSnapshotsView connection={connection} variant="detail" />
         </>
       )}
       <div className="mt-3">
@@ -2123,11 +2351,202 @@ function ViewDetail({
   );
 }
 
-type RepoSnapshot = NonNullable<ApiResponse<typeof api, "getRepoSnapshot">["snapshot"]>;
+type RepoSnapshot = ApiResponse<typeof api, "listRepoSnapshots">["snapshots"][number];
+
+/** 标签上显示的短仓库名（owner/repo 取 repo 部分）。 */
+function repoShortName(repo: string): string {
+  const parts = repo.split("/");
+  return parts[parts.length - 1] || repo;
+}
+
+/**
+ * 仓库清单快照（多仓库）：同步有什么展示什么——快照里有几个仓库就展示几个；
+ * 只有一个仓库时不显示切换器，多个仓库时顶部标签切换，每个仓库独立显示
+ * 仓库名、文件列表与同步时间，空仓库只显示一行空提示。
+ */
+function RepoSnapshotsView({
+  connection,
+  variant,
+}: {
+  connection: Connection;
+  variant: "modal" | "detail";
+}) {
+  const { lang, t } = useLang();
+  const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
+  const [pathSearch, setPathSearch] = useState("");
+  const slug = repoSlugOf(connection);
+
+  const snapshotsQuery = useQuery({
+    queryKey: ["repoSnapshots", connection.id],
+    queryFn: () => api.listRepoSnapshots({ connectionId: connection.id }),
+  });
+  const snapshots = snapshotsQuery.data?.snapshots ?? [];
+  // 默认选中连接关联的仓库（若已同步），否则第一个；切换后以用户选择为准，
+  // 选择的仓库被移除时自动回落，不出现空白。
+  const snapshot: RepoSnapshot | null =
+    snapshots.find((item) => item.repo === selectedRepo) ??
+    snapshots.find((item) => item.repo === slug) ??
+    snapshots[0] ??
+    null;
+  const visibleEntries = snapshot
+    ? snapshot.entries.filter(
+        (entry) =>
+          !pathSearch.trim() ||
+          entry.path.toLowerCase().includes(pathSearch.trim().toLowerCase()),
+      )
+    : [];
+  // 短名重名（不同 owner 同名仓库）时标签改显全名，避免分不清。
+  const shortNames = snapshots.map((item) => repoShortName(item.repo));
+  const hasDuplicateShortName = new Set(shortNames).size !== shortNames.length;
+
+  if (snapshotsQuery.isPending) {
+    return variant === "modal" ? (
+      <p className="py-8 text-center text-sm text-[var(--dim)]">{t.loadingSnapshot}</p>
+    ) : (
+      <p className="mt-2 text-sm text-[var(--dim)]">{t.loadingSnapshot}</p>
+    );
+  }
+  if (!snapshot) {
+    return variant === "modal" ? (
+      <div className="rounded-3xl border border-dashed border-[var(--border)] px-5 py-8 text-center">
+        <FolderGit2 size={26} className="mx-auto text-[var(--dim)]" />
+        <p className="mt-2.5 font-medium">{t.noSnapshotTitle}</p>
+        <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
+          {t.noSnapshotBody(slug)}
+        </p>
+      </div>
+    ) : (
+      <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t.noSnapshotHint}</p>
+    );
+  }
+
+  const meta = (
+    <>
+      {snapshot.repo}
+      {snapshot.defaultBranch
+        ? ` · ${variant === "detail" ? t.defaultBranch(snapshot.defaultBranch) : snapshot.defaultBranch}`
+        : ""}{" "}
+      · {t.fileCount(snapshot.fileCount)}
+      {snapshot.truncated ? t.truncated : ""} · {formatTime(snapshot.createdAt, lang)}
+    </>
+  );
+
+  return (
+    <section className={variant === "detail" ? "mt-2" : undefined}>
+      {snapshots.length > 1 && (
+        <div
+          role="tablist"
+          aria-label={t.repoSwitcherAria}
+          className="mb-3 flex flex-wrap gap-1.5"
+        >
+          {snapshots.map((item) => {
+            const selected = item.repo === snapshot.repo;
+            return (
+              <button
+                key={item.repo}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                title={item.repo}
+                onClick={() => {
+                  setSelectedRepo(item.repo);
+                  setPathSearch("");
+                }}
+                className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                  selected
+                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                    : "border border-[var(--border)] text-[var(--dim)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
+                }`}
+              >
+                <FolderGit2 size={14} className="shrink-0" />
+                <span className="min-w-0 truncate">
+                  {hasDuplicateShortName ? item.repo : repoShortName(item.repo)}
+                </span>
+                <span className={selected ? "opacity-70" : "opacity-60"}>
+                  {item.fileCount}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {variant === "modal" ? (
+        <div className="rounded-3xl bg-emerald-50 px-5 py-3.5 text-center text-sm leading-relaxed text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:ring-emerald-900">
+          {meta}
+        </div>
+      ) : (
+        <p className="text-sm leading-relaxed text-[var(--dim)]">{meta}</p>
+      )}
+      {variant === "modal" && snapshot.entries.length > 0 && (
+        <div className="search-shell soft-focus-within relative mt-3 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] pl-4">
+          <Search size={16} className="search-icon shrink-0 text-[var(--dim)]" />
+          <input
+            aria-label={t.searchPathAria}
+            value={pathSearch}
+            onChange={(e) => setPathSearch(e.target.value)}
+            placeholder={t.searchPathPlaceholder}
+            autoComplete="off"
+            className="w-full min-w-0 bg-transparent py-2.5 pr-10 text-sm text-[var(--text)] caret-[var(--text)] outline-none placeholder:text-[var(--dim)]"
+          />
+          {pathSearch && (
+            <button
+              type="button"
+              aria-label={t.clearPathSearch}
+              onClick={() => setPathSearch("")}
+              className="absolute right-1.5 top-1/2 flex h-7 w-7 min-h-0 -translate-y-1/2 items-center justify-center rounded-full text-[var(--dim)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+      )}
+      {visibleEntries.length === 0 ? (
+        <p
+          className={
+            variant === "modal"
+              ? "mt-3 text-center text-sm text-[var(--dim)]"
+              : "mt-2 text-sm text-[var(--dim)]"
+          }
+        >
+          {snapshot.entries.length === 0 ? t.repoEmpty : t.noPathMatch}
+        </p>
+      ) : (
+        <ul
+          className={`mt-3 space-y-1 overflow-y-auto rounded-3xl border border-[var(--border)] p-2 ${
+            variant === "modal" ? "max-h-[40dvh]" : "max-h-[32dvh]"
+          }`}
+        >
+          {visibleEntries.map((entry) => (
+            <li
+              key={`${entry.type}:${entry.path}`}
+              className="flex items-center gap-2.5 rounded-2xl px-3 py-1.5 text-sm transition hover:bg-[var(--surface-alt)]"
+            >
+              {entry.type === "tree" ? (
+                <Folder size={15} className="shrink-0 text-[var(--dim)]" />
+              ) : (
+                <File size={15} className="shrink-0 text-[var(--dim)]" />
+              )}
+              <span className="min-w-0 flex-1 break-all font-mono text-[13px] leading-5">
+                {entry.path}
+                {entry.type === "tree" ? "/" : ""}
+              </span>
+              {entry.size !== null && (
+                <span className="shrink-0 text-xs text-[var(--dim)]">
+                  {formatSize(entry.size)}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 /**
  * 「查看仓库文件」：连接已「已认证」，这里只展示 MM 执行后同步回来的
  * 清单快照，不再要求用户填 token（MM 用已存 token 直接调用 GitHub API）。
+ * 一个 token 覆盖多个仓库时顶部标签切换，每个仓库一份独立快照。
  */
 function RepoFilesForm({
   connection,
@@ -2136,105 +2555,13 @@ function RepoFilesForm({
   connection: Connection;
   onClose: () => void;
 }) {
-  const { lang, t } = useLang();
-  const [pathSearch, setPathSearch] = useState("");
-  const slug = repoSlugOf(connection);
-
-  const snapshotQuery = useQuery({
-    queryKey: ["repoSnapshot", connection.id],
-    queryFn: () => api.getRepoSnapshot({ connectionId: connection.id }),
-  });
-  const snapshot: RepoSnapshot | null = snapshotQuery.data?.snapshot ?? null;
-  const visibleEntries = snapshot
-    ? snapshot.entries.filter(
-        (entry) =>
-          !pathSearch.trim() ||
-          entry.path.toLowerCase().includes(pathSearch.trim().toLowerCase()),
-      )
-    : [];
-
+  const { t } = useLang();
   return (
     <Modal title={t.repoFilesTitle(connection.name)} onClose={onClose}>
       <div className="mb-4 rounded-3xl bg-[var(--surface-alt)] px-5 py-3.5 text-sm leading-relaxed text-[var(--dim)]">
-        <p className="text-center">
-          {t.repoFilesIntro(slug)}
-        </p>
+        <p className="text-center">{t.repoFilesIntro}</p>
       </div>
-
-      {snapshotQuery.isPending && (
-        <p className="py-8 text-center text-sm text-[var(--dim)]">{t.loadingSnapshot}</p>
-      )}
-      {!snapshotQuery.isPending && !snapshot && (
-        <div className="rounded-3xl border border-dashed border-[var(--border)] px-5 py-8 text-center">
-          <FolderGit2 size={26} className="mx-auto text-[var(--dim)]" />
-          <p className="mt-2.5 font-medium">{t.noSnapshotTitle}</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
-            {t.noSnapshotBody(slug)}
-          </p>
-        </div>
-      )}
-      {snapshot && (
-        <section>
-          <div className="rounded-3xl bg-emerald-50 px-5 py-3.5 text-center text-sm leading-relaxed text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:ring-emerald-900">
-            {snapshot.repo}
-            {snapshot.defaultBranch ? ` · ${snapshot.defaultBranch}` : ""} ·{" "}
-            {t.fileCount(snapshot.fileCount)}
-            {snapshot.truncated ? t.truncated : ""} · {formatTime(snapshot.createdAt, lang)}
-          </div>
-          {snapshot.entries.length > 0 && (
-          <div className="search-shell soft-focus-within relative mt-3 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] pl-4">
-            <Search size={16} className="search-icon shrink-0 text-[var(--dim)]" />
-            <input
-              aria-label={t.searchPathAria}
-              value={pathSearch}
-              onChange={(e) => setPathSearch(e.target.value)}
-              placeholder={t.searchPathPlaceholder}
-              autoComplete="off"
-              className="w-full min-w-0 bg-transparent py-2.5 pr-10 text-sm text-[var(--text)] caret-[var(--text)] outline-none placeholder:text-[var(--dim)]"
-            />
-            {pathSearch && (
-              <button
-                type="button"
-                aria-label={t.clearPathSearch}
-                onClick={() => setPathSearch("")}
-                className="absolute right-1.5 top-1/2 flex h-7 w-7 min-h-0 -translate-y-1/2 items-center justify-center rounded-full text-[var(--dim)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
-          )}
-          {visibleEntries.length === 0 ? (
-            <p className="mt-3 text-center text-sm text-[var(--dim)]">
-              {snapshot.entries.length === 0 ? t.repoEmpty : t.noPathMatch}
-            </p>
-          ) : (
-            <ul className="mt-3 max-h-[40dvh] space-y-1 overflow-y-auto rounded-3xl border border-[var(--border)] p-2">
-              {visibleEntries.map((entry) => (
-                <li
-                  key={`${entry.type}:${entry.path}`}
-                  className="flex items-center gap-2.5 rounded-2xl px-3 py-1.5 text-sm transition hover:bg-[var(--surface-alt)]"
-                >
-                  {entry.type === "tree" ? (
-                    <Folder size={15} className="shrink-0 text-[var(--dim)]" />
-                  ) : (
-                    <File size={15} className="shrink-0 text-[var(--dim)]" />
-                  )}
-                  <span className="min-w-0 flex-1 break-all font-mono text-[13px] leading-5">
-                    {entry.path}
-                    {entry.type === "tree" ? "/" : ""}
-                  </span>
-                  {entry.size !== null && (
-                    <span className="shrink-0 text-xs text-[var(--dim)]">
-                      {formatSize(entry.size)}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
+      <RepoSnapshotsView connection={connection} variant="modal" />
       <div className="mt-5">
         <button
           type="button"

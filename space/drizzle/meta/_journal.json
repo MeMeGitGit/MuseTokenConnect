@@ -50,6 +50,13 @@
       "when": 1798195134465,
       "tag": "0007_add_official_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798210747496,
+      "tag": "0008_add_token_health_check",
+      "breakpoints": true
     }
   ]
 }
