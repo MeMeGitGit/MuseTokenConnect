@@ -1,5 +1,5 @@
 {
-  "description": "Token 权限管理 WebUI：登记和管理不同服务的 API token 连接（元数据与权限说明），查看 token 执行记录，创建和删除连接记录。",
+  "description": "Token access manager: register and manage API token connections for different services (metadata and permission notes), view the execution log, create and delete connection records. English-first UI with EN / 中文 language switching.",
   "entry": "client/dist/index.html",
   "name": "Muse_Token_Connect",
   "platformVersion": 33,

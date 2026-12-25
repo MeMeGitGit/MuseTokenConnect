@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -48,12 +50,374 @@ type OfficialConnection = ApiResponse<
 type Status = Connection["status"];
 type Placement = Connection["placement"];
 
-const STATUS_LABEL: Record<Status, string> = {
-  pending_registration: "待认证",
-  registered: "已认证",
-  invalid: "验证未通过",
-  pending_delete: "待删除",
+// ---------- i18n：英文优先，默认英文，可切换中文，选择持久保存 ----------
+// 只翻译界面文案；连接名称、备注、执行记录说明等个人数据内容不翻译。
+type Lang = "en" | "zh";
+const LANG_STORAGE_KEY = "muse-token-connect-lang";
+
+function initialLang(): Lang {
+  try {
+    return window.localStorage.getItem(LANG_STORAGE_KEY) === "zh" ? "zh" : "en";
+  } catch {
+    return "en";
+  }
+}
+
+const en = {
+  languageAria: "Language",
+  heroTitle: "Token Access Manager",
+  heroSubtitle:
+    "Register the details → enter your token once to authenticate → MM verifies it and can run it directly. Your token is stored encrypted in the platform vault and never passes through this Space.",
+  connectionsCount: (n: number) => `${n} connections`,
+  verifiedCount: (n: number) => `${n} verified`,
+  pendingCount: (n: number) => `${n} pending auth`,
+  refresh: "Refresh",
+  refreshing: "Refreshing",
+  refreshAria: "Refresh data",
+  refreshTitle: "Refresh (auto-refreshes every 15 seconds)",
+  addConnection: "Add connection",
+  refreshed: "Refreshed",
+  refreshFailed: (msg: string) => `Refresh failed: ${msg}`,
+  retry: "Please try again",
+  createSuccess:
+    "Registered. Once MM syncs the auth link, tap “Enter token to authenticate” and enter it once.",
+  createFailed: (msg: string) => `Registration failed: ${msg}`,
+  saved: "Saved",
+  saveFailed: (msg: string) => `Save failed: ${msg}`,
+  replaceStarted: "Replacement started. Enter the new token once MM syncs the new link.",
+  replaceFailed: (msg: string) => `Could not start replacement: ${msg}`,
+  updated: "Updated",
+  updateFailed: (msg: string) => `Update failed: ${msg}`,
+  deletedNotice:
+    "Record deleted. MM will follow up on all three removals — please unlink it in Muse settings and revoke the token with the provider.",
+  deleteFailed: (msg: string) => `Delete failed: ${msg}`,
+  closeNotice: "Dismiss notification",
+  tabConnections: "Connections",
+  tabRecords: "Execution log",
+  filterAria: "Filter by status",
+  filterAll: "All",
+  filterPending: "Pending auth",
+  filterVerified: "Verified",
+  filterInvalid: "Verification failed",
+  filterPendingDelete: "Pending deletion",
+  searchAria: "Search connections",
+  searchPlaceholder: "Search name, service…",
+  clearSearch: "Clear search",
+  loadingConnections: "Loading connections…",
+  loadFailed: (msg: string) => `Failed to load: ${msg}`,
+  reload: "Reload",
+  emptyNoneTitle: "No token connections yet",
+  emptyNoMatchTitle: "No connections match",
+  emptyNoneHint: "Tap “Add connection” to register the details — you will enter the token just once.",
+  emptyNoMatchHint: "Try a different keyword or status filter.",
+  statusVerified: "Verified",
+  statusPendingDelete: "Pending deletion",
+  statusInvalid: "Verification failed · re-authenticate",
+  statusAwaitingToken: "Awaiting token entry",
+  statusAwaitingLink: "Awaiting MM auth link",
+  stepsAria: "Connection progress",
+  stepRegister: "Register details",
+  stepEnterToken: "Enter token to authenticate",
+  stepVerify: "MM verifies",
+  enterToken: "Enter token to authenticate",
+  enterTokenWaitingAria: "Enter token to authenticate (waiting for MM to sync the link)",
+  official: "Official",
+  connected: "Connected",
+  connectedDateTitle: (date: string) => `Connected on ${date}`,
+  placementBearer: "Bearer header",
+  placementXApiKey: "X-API-Key header",
+  placementCustomHeader: "Custom header",
+  placementQueryParam: "Query parameter",
+  paren: (value: string) => ` (${value})`,
+  opRegistration: "Registration",
+  opVerify: "Verification call",
+  opBusiness: "Business call",
+  opRotate: "Replacement",
+  opRevoke: "Revocation",
+  opDelete: "Deletion",
+  resultSuccess: "Success",
+  resultFailed: "Failed",
+  resultPending: "Pending",
+  createdAtTitle: (label: string) => `Created ${label}`,
+  close: "Close",
+  targetLabel: "Target",
+  permissionLabel: "Permissions",
+  noteLabel: "Notes",
+  hintAfterEnter: "Tell MM once you have entered it — after verification it can run directly.",
+  verifiedByMm: (time: string) => `Verified by MM${time ? ` (${time})` : ""}`,
+  preview: "Preview",
+  viewRepoFiles: "View repo files",
+  editDetails: "Edit details",
+  update: "Update",
+  replaceToken: "Replace token",
+  deleteBtn: "Delete",
+  officialSection: "Official connections",
+  officialSectionNote: "Connected · read-only, manage in Muse settings",
+  loadingRecords: "Loading execution log…",
+  emptyRecords: "No execution records yet",
+  replaceTitle: (name: string) => `Replace token · ${name}`,
+  replaceBody:
+    "This resets the connection to pending: MM syncs a new link and you enter the new token once to re-authenticate. Execution pauses in the meantime.",
+  cancel: "Cancel",
+  confirmReplace: "Confirm replacement",
+  processing: "Processing…",
+  deleteTitle: "Delete this connection?",
+  deleteBody: (name: string) =>
+    `Delete the Space record for “${name}” and queue a follow-up task for MM.`,
+  deleteCleanTitle: "To fully disable it, clear all three:",
+  deleteStep1: "Space record (this step);",
+  deleteStep2: "Muse settings: unlink the custom connector;",
+  deleteStep3: (service: string) => `${service}: revoke this token`,
+  confirmDelete: "Confirm delete",
+  createTitle: "Add token connection",
+  createIntro:
+    "Details only — no token here. After registering, MM syncs an auth link and you enter the token once to authenticate.",
+  nameLabel: "Name",
+  serviceLabel: "Service",
+  targetFieldLabel: "Target address",
+  placementLabel: "Token placement",
+  placementDetailLabel: "Placement detail (optional)",
+  namePlaceholder: "e.g. GitHub (main repo)",
+  servicePlaceholder: "e.g. GitHub / OpenAI",
+  targetPlaceholder: "e.g. api.github.com",
+  placementDetailPlaceholder: "e.g. header name Authorization",
+  permissionPlaceholder: "e.g. read-only, limited to one repo, scopes, expiry…",
+  notePlaceholder: "Anything else worth noting",
+  updateNamePlaceholder: "e.g. My_GitHub",
+  errName: "Please enter a name",
+  errService: "Please enter a service",
+  errTarget: "Please enter a target address",
+  registering: "Registering…",
+  registerBtn: "Register details",
+  editTitle: (name: string) => `Edit details · ${name}`,
+  editIntro: "You can edit the details before authentication; the token is not entered here.",
+  saving: "Saving…",
+  saveDetails: "Save details",
+  updateTitle: (name: string) => `Update · ${name}`,
+  updateIntro:
+    "Name, permissions, and notes can be updated; everything else is locked read-only. The update is logged.",
+  saveUpdate: "Save update",
+  viewTitle: (name: string) => `Preview · ${name}`,
+  viewHintEnter:
+    "Tap “Enter token to authenticate” on the card, enter your token once, then tell MM to verify.",
+  viewHintWaiting: "Waiting for MM to sync the auth link.",
+  lockedVerified:
+    "Verified and locked: name, permissions, and notes can be updated; everything else is read-only. Use “Replace token” on the card to swap the token.",
+  lockedUnverified:
+    "Verified and locked: name, permissions, and notes can be updated; everything else is read-only.",
+  statusLabel: "Status",
+  placementFieldLabel: "Placement",
+  verifiedAtLabel: "Verified at",
+  updatedAtLabel: "Updated at",
+  recordsForConnection: "Execution log for this connection",
+  snapshotTitle: "Repo file list snapshot",
+  loadingSnapshot: "Loading file list snapshot…",
+  noSnapshotHint: "No snapshot yet — ask MM to read it.",
+  defaultBranch: (branch: string) => `default branch ${branch}`,
+  fileCount: (n: number) => `${n} files`,
+  truncated: " (truncated)",
+  repoEmpty: "This repository is empty",
+  repoFilesTitle: (name: string) => `Repo files · ${name}`,
+  repoFilesIntro: (slug: string) =>
+    `MM reads ${slug} with the stored token and syncs the snapshot here. Ask MM for the latest list.`,
+  noSnapshotTitle: "No file list snapshot yet",
+  noSnapshotBody: (slug: string) => `Ask MM to read ${slug}.`,
+  searchPathAria: "Search file paths",
+  searchPathPlaceholder: "Search file paths…",
+  clearPathSearch: "Clear path search",
+  noPathMatch: "No files match this path",
 };
+
+const zh: typeof en = {
+  languageAria: "语言",
+  heroTitle: "Token 权限管理",
+  heroSubtitle:
+    "登记信息 → 填一次 token 完成认证 → MM 验证后可直接执行。token 密文存平台安全凭证库，不经过 Space",
+  connectionsCount: (n) => `${n} 条连接`,
+  verifiedCount: (n) => `${n} 条已认证`,
+  pendingCount: (n) => `${n} 条待认证`,
+  refresh: "刷新",
+  refreshing: "刷新中",
+  refreshAria: "刷新数据",
+  refreshTitle: "刷新（每 15 秒自动刷新）",
+  addConnection: "新增连接",
+  refreshed: "已刷新",
+  refreshFailed: (msg) => `刷新失败：${msg}`,
+  retry: "请重试",
+  createSuccess: "已登记。等 MM 同步认证链接后，点「填写 token 完成认证」填一次即可",
+  createFailed: (msg) => `登记失败：${msg}`,
+  saved: "已保存",
+  saveFailed: (msg) => `保存失败：${msg}`,
+  replaceStarted: "已发起更换，等 MM 同步新链接后填一次新 token",
+  replaceFailed: (msg) => `发起更换失败：${msg}`,
+  updated: "已更新",
+  updateFailed: (msg) => `更新失败：${msg}`,
+  deletedNotice: "记录已删除，待 MM 跟进三处解除；请去 Muse 设置解除关联、去服务方撤销 token",
+  deleteFailed: (msg) => `删除失败：${msg}`,
+  closeNotice: "关闭提示",
+  tabConnections: "连接列表",
+  tabRecords: "执行记录",
+  filterAria: "状态筛选",
+  filterAll: "全部",
+  filterPending: "待认证",
+  filterVerified: "已认证",
+  filterInvalid: "验证未通过",
+  filterPendingDelete: "待删除",
+  searchAria: "搜索连接",
+  searchPlaceholder: "搜索名称、服务…",
+  clearSearch: "清空搜索",
+  loadingConnections: "正在加载连接记录…",
+  loadFailed: (msg) => `加载失败：${msg}`,
+  reload: "重新加载",
+  emptyNoneTitle: "还没有任何 token 连接",
+  emptyNoMatchTitle: "没有符合条件的连接",
+  emptyNoneHint: "点「新增连接」登记信息，token 之后只填一次",
+  emptyNoMatchHint: "换个关键词或状态筛选试试",
+  statusVerified: "已认证",
+  statusPendingDelete: "待删除",
+  statusInvalid: "验证未通过 · 待重新认证",
+  statusAwaitingToken: "待填写 token 完成认证",
+  statusAwaitingLink: "待 MM 同步认证链接",
+  stepsAria: "对接进度",
+  stepRegister: "登记信息",
+  stepEnterToken: "填写 token 完成认证",
+  stepVerify: "MM 验证",
+  enterToken: "填写 token 完成认证",
+  enterTokenWaitingAria: "填写 token 完成认证（等待 MM 同步链接）",
+  official: "官方",
+  connected: "已连接",
+  connectedDateTitle: (date) => `连接日期 ${date}`,
+  placementBearer: "Bearer 头",
+  placementXApiKey: "X-API-Key 头",
+  placementCustomHeader: "自定义头",
+  placementQueryParam: "查询参数",
+  paren: (value) => `（${value}）`,
+  opRegistration: "登记",
+  opVerify: "验证调用",
+  opBusiness: "业务调用",
+  opRotate: "更换",
+  opRevoke: "撤销",
+  opDelete: "删除",
+  resultSuccess: "成功",
+  resultFailed: "失败",
+  resultPending: "待执行",
+  createdAtTitle: (label) => `创建时间 ${label}`,
+  close: "关闭",
+  targetLabel: "目标地址",
+  permissionLabel: "权限说明",
+  noteLabel: "备注",
+  hintAfterEnter: "填完告诉 MM，MM 验证通过后即可执行",
+  verifiedByMm: (time) => `MM 验证通过${time ? `（${time}）` : ""}`,
+  preview: "预览",
+  viewRepoFiles: "查看仓库文件",
+  editDetails: "编辑信息",
+  update: "更新",
+  replaceToken: "更换 token",
+  deleteBtn: "删除",
+  officialSection: "官方连接",
+  officialSectionNote: "已成功连接 · 只读，管理去 Muse 设置",
+  loadingRecords: "正在加载执行记录…",
+  emptyRecords: "还没有执行记录",
+  replaceTitle: (name) => `更换 token · ${name}`,
+  replaceBody: "确认后回到待认证：MM 同步新链接，你填一次新 token 重新认证；期间暂停执行",
+  cancel: "取消",
+  confirmReplace: "确认更换",
+  processing: "处理中…",
+  deleteTitle: "删除这条连接？",
+  deleteBody: (name) => `删除「${name}」的 Space 记录，并生成待 MM 执行操作跟进`,
+  deleteCleanTitle: "彻底失效要三处都清干净：",
+  deleteStep1: "Space 记录（这一步）；",
+  deleteStep2: "Muse 设置：解除自定义连接器关联；",
+  deleteStep3: (service) => `${service}：撤销这个 token`,
+  confirmDelete: "确认删除",
+  createTitle: "新增 token 连接",
+  createIntro: "只填信息，不填 token。登记后 MM 同步认证链接，你填一次 token 完成认证",
+  nameLabel: "名称",
+  serviceLabel: "服务",
+  targetFieldLabel: "目标地址",
+  placementLabel: "token 放置方式",
+  placementDetailLabel: "放置细节（可选）",
+  namePlaceholder: "如 GitHub（主仓库）",
+  servicePlaceholder: "如 GitHub / OpenAI",
+  targetPlaceholder: "如 api.github.com",
+  placementDetailPlaceholder: "如头名 Authorization",
+  permissionPlaceholder: "如只读、仅限某个仓库、读写范围、过期时间…",
+  notePlaceholder: "其他需要记下的事",
+  updateNamePlaceholder: "如 My_GitHub",
+  errName: "请填写名称",
+  errService: "请填写服务",
+  errTarget: "请填写目标地址",
+  registering: "登记中…",
+  registerBtn: "登记信息",
+  editTitle: (name) => `编辑信息 · ${name}`,
+  editIntro: "未完成认证前可改信息；token 不在这里填",
+  saving: "保存中…",
+  saveDetails: "保存信息",
+  updateTitle: (name) => `更新 · ${name}`,
+  updateIntro: "可更新名称、权限说明、备注，其余信息锁定只读；更新会记一条执行记录",
+  saveUpdate: "保存更新",
+  viewTitle: (name) => `预览 · ${name}`,
+  viewHintEnter: "点卡片上的「填写 token 完成认证」填一次 token，填完告诉 MM 验证",
+  viewHintWaiting: "等待 MM 同步认证链接",
+  lockedVerified: "已认证锁定：名称、权限说明、备注可更新，其余只读。更换 token 走卡片上的「更换 token」",
+  lockedUnverified: "已认证锁定：名称、权限说明、备注可更新，其余只读",
+  statusLabel: "状态",
+  placementFieldLabel: "放置方式",
+  verifiedAtLabel: "验证时间",
+  updatedAtLabel: "更新时间",
+  recordsForConnection: "这条连接的执行记录",
+  snapshotTitle: "仓库清单快照",
+  loadingSnapshot: "正在加载清单快照…",
+  noSnapshotHint: "还没有快照，告诉 MM 读取即可",
+  defaultBranch: (branch) => `默认分支 ${branch}`,
+  fileCount: (n) => `${n} 个文件`,
+  truncated: "（已截断）",
+  repoEmpty: "仓库为空",
+  repoFilesTitle: (name) => `查看仓库文件 · ${name}`,
+  repoFilesIntro: (slug) => `MM 用已存 token 读取 ${slug}，快照同步到这里。需要最新清单告诉 MM`,
+  noSnapshotTitle: "还没有清单快照",
+  noSnapshotBody: (slug) => `告诉 MM 读取 ${slug} 即可`,
+  searchPathAria: "搜索文件路径",
+  searchPathPlaceholder: "搜索文件路径…",
+  clearPathSearch: "清空路径搜索",
+  noPathMatch: "没有匹配这个路径的文件",
+};
+
+type Strings = typeof en;
+const STRINGS: Record<Lang, Strings> = { en, zh };
+
+const LangContext = createContext<{ lang: Lang; t: Strings }>({
+  lang: "en",
+  t: en,
+});
+function useLang() {
+  return useContext(LangContext);
+}
+
+/** 服务端错误文案英译（英文界面下不露出中文报错）；未收录的原样返回。 */
+const SERVER_ERROR_EN: Record<string, string> = {
+  "这个操作只能由 Space 本人或 MM 执行": "Only the Space owner or MM can do this",
+  "请填写名称": "Please enter a name",
+  "请填写服务": "Please enter a service",
+  "请填写目标地址": "Please enter a target address",
+  "创建连接记录失败，请重试": "Could not create the connection. Please try again",
+  "这条连接记录不存在，可能已被删除": "This connection no longer exists — it may have been deleted",
+  "已认证的连接请用「更新」改名称/权限说明/备注，其余信息锁定只读；更换 token 请用「更换 token」":
+    "Verified connections: use “Update” for name/permissions/notes; the rest is locked read-only. Use “Replace token” to swap the token",
+  "这条连接处于待删除状态，不能编辑；请完成删除后重新登记":
+    "This connection is pending deletion and cannot be edited; finish deleting it, then register again",
+  "只有已认证连接走「更新」；未认证连接请用「编辑信息」修改":
+    "Only verified connections use “Update”; use “Edit details” for unverified ones",
+  "这条连接尚未完成认证，无需更换 token；直接点「填写 token 完成认证」即可":
+    "This connection is not verified yet, so there is no token to replace — tap “Enter token to authenticate”",
+  "同步官方连接失败，请重试": "Could not sync the official connection. Please try again",
+  "保存清单快照失败，请重试": "Could not save the file list snapshot. Please try again",
+  "同步执行记录失败，请重试": "Could not sync the execution record. Please try again",
+};
+function translateServerError(message: string, lang: Lang): string {
+  if (lang === "zh") return message;
+  return SERVER_ERROR_EN[message] ?? message;
+}
 
 const STATUS_STYLE: Record<Status, string> = {
   pending_registration:
@@ -67,13 +431,13 @@ const STATUS_STYLE: Record<Status, string> = {
 };
 
 /** 卡片/详情的状态文案：明确当前卡在哪一步、用户下一步做什么，不含糊。 */
-function statusLabelOf(c: Connection): string {
-  if (c.executable) return "已认证";
-  if (c.status === "pending_delete") return "待删除";
-  if (c.status === "invalid") return "验证未通过 · 待重新认证";
+function statusLabelOf(c: Connection, t: Strings): string {
+  if (c.executable) return t.statusVerified;
+  if (c.status === "pending_delete") return t.statusPendingDelete;
+  if (c.status === "invalid") return t.statusInvalid;
   // registered 是历史记录，同样只差填 token 完成认证。
-  if (c.status === "registered" || c.authLink) return "待填写 token 完成认证";
-  return "待 MM 同步认证链接";
+  if (c.status === "registered" || c.authLink) return t.statusAwaitingToken;
+  return t.statusAwaitingLink;
 }
 
 function statusStyleOf(c: Connection): string {
@@ -88,14 +452,15 @@ function statusStyleOf(c: Connection): string {
  * 记录存在即第 1 步完成；未可执行时第 2 步为当前步；MM 实测通过后三步全完成。
  */
 function ConnectionSteps({ connection }: { connection: Connection }) {
+  const { t } = useLang();
   const executable = connection.executable;
   const steps = [
-    { label: "登记信息", state: "done" },
-    { label: "填写 token 完成认证", state: executable ? "done" : "current" },
-    { label: "MM 验证", state: executable ? "done" : "todo" },
+    { label: t.stepRegister, state: "done" },
+    { label: t.stepEnterToken, state: executable ? "done" : "current" },
+    { label: t.stepVerify, state: executable ? "done" : "todo" },
   ] as const;
   return (
-    <ol aria-label="对接进度" className="flex flex-wrap items-center gap-x-1 gap-y-1 text-[11px] leading-none">
+    <ol aria-label={t.stepsAria} className="flex flex-wrap items-center gap-x-1 gap-y-1 text-[11px] leading-none">
       {steps.map((step, i) => (
         <li key={step.label} className="flex items-center gap-1">
           {i > 0 && <span aria-hidden className="h-px w-1.5 bg-[var(--border)]" />}
@@ -129,16 +494,17 @@ function ConnectionSteps({ connection }: { connection: Connection }) {
  * 无链接时禁用并提示等待 MM 同步，绝不让用户面对无下一步的状态。
  */
 function AuthKeyButton({ connection }: { connection: Connection }) {
+  const { t } = useLang();
   if (!connection.authLink) {
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         <button
           type="button"
           disabled
-          aria-label="填写 token 完成认证（等待 MM 同步链接）"
+          aria-label={t.enterTokenWaitingAria}
           className="inline-flex cursor-not-allowed items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--surface-alt)] px-4 py-2 text-sm font-medium text-[var(--dim)]"
         >
-          <ExternalLink size={14} /> 填写 token 完成认证
+          <ExternalLink size={14} /> {t.enterToken}
         </button>
       </span>
     );
@@ -150,7 +516,7 @@ function AuthKeyButton({ connection }: { connection: Connection }) {
       rel="noreferrer"
       className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
     >
-      <ExternalLink size={14} /> 填写 token 完成认证
+      <ExternalLink size={14} /> {t.enterToken}
     </a>
   );
 }
@@ -160,6 +526,7 @@ function AuthKeyButton({ connection }: { connection: Connection }) {
  * token 连接区分；不可编辑/删除，管理去 Muse 设置。
  */
 function OfficialConnectionCard({ connection }: { connection: OfficialConnection }) {
+  const { t } = useLang();
   const Icon = /mail/i.test(connection.name)
     ? Mail
     : /opentable/i.test(connection.name)
@@ -178,7 +545,7 @@ function OfficialConnectionCard({ connection }: { connection: OfficialConnection
             </h3>
             {connection.connectedDate && (
               <span
-                title={`连接日期 ${connection.connectedDate}`}
+                title={t.connectedDateTitle(connection.connectedDate)}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--surface)] px-2 py-1 text-[11px] leading-none tabular-nums text-[var(--dim)] ring-1 ring-[var(--border)]"
               >
                 <Clock size={11} aria-hidden />
@@ -190,10 +557,10 @@ function OfficialConnectionCard({ connection }: { connection: OfficialConnection
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-xs font-medium text-[var(--on-accent)]">
-              <BadgeCheck size={12} aria-hidden /> 官方
+              <BadgeCheck size={12} aria-hidden /> {t.official}
             </span>
             <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900">
-              已连接
+              {t.connected}
             </span>
             {connection.account && (
               <p className="min-w-0 truncate text-sm text-[var(--dim)]" title={connection.account}>
@@ -212,32 +579,38 @@ function OfficialConnectionCard({ connection }: { connection: OfficialConnection
   );
 }
 
-const PLACEMENT_LABEL: Record<Placement, string> = {
-  bearer: "Bearer 头",
-  x_api_key: "X-API-Key 头",
-  custom_header: "自定义头",
-  query_param: "查询参数",
-};
+function placementLabel(placement: Placement, t: Strings): string {
+  return {
+    bearer: t.placementBearer,
+    x_api_key: t.placementXApiKey,
+    custom_header: t.placementCustomHeader,
+    query_param: t.placementQueryParam,
+  }[placement];
+}
 
-const OP_LABEL: Record<RecordItem["opType"], string> = {
-  registration: "登记",
-  verify: "验证调用",
-  business: "业务调用",
-  rotate: "更换",
-  revoke: "撤销",
-  delete: "删除",
-};
+function opLabel(opType: RecordItem["opType"], t: Strings): string {
+  return {
+    registration: t.opRegistration,
+    verify: t.opVerify,
+    business: t.opBusiness,
+    rotate: t.opRotate,
+    revoke: t.opRevoke,
+    delete: t.opDelete,
+  }[opType];
+}
 
-const RESULT_LABEL: Record<RecordItem["result"], string> = {
-  success: "成功",
-  failed: "失败",
-  pending: "待执行",
-};
+function resultLabel(result: RecordItem["result"], t: Strings): string {
+  return {
+    success: t.resultSuccess,
+    failed: t.resultFailed,
+    pending: t.resultPending,
+  }[result];
+}
 
-function formatTime(iso: string): string {
+function formatTime(iso: string, lang: Lang): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("zh-CN", {
+  return d.toLocaleString(lang === "zh" ? "zh-CN" : "en-US", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -249,11 +622,12 @@ function formatTime(iso: string): string {
 
 /** 创建时间标识：放在标题右上侧的小号徽标，不单独占一行。 */
 function TimeBadge({ iso, className = "" }: { iso: string; className?: string }) {
-  const label = formatTime(iso);
+  const { lang, t } = useLang();
+  const label = formatTime(iso, lang);
   return (
     <span
-      title={`创建时间 ${label}`}
-      aria-label={`创建时间 ${label}`}
+      title={t.createdAtTitle(label)}
+      aria-label={t.createdAtTitle(label)}
       className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--surface-alt)] px-2 py-1 text-[11px] leading-none tabular-nums text-[var(--dim)] ring-1 ring-[var(--border)] ${className}`}
     >
       <Clock size={11} aria-hidden />
@@ -308,6 +682,7 @@ function Modal({
   headerExtra?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useLang();
   return (
     <div
       className="modal-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-[10px] sm:items-center sm:p-6"
@@ -325,7 +700,7 @@ function Modal({
           {headerExtra}
           <button
             type="button"
-            aria-label="关闭"
+            aria-label={t.close}
             onClick={onClose}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--dim)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
           >
@@ -340,6 +715,20 @@ function Modal({
 
 export function App() {
   const queryClient = useQueryClient();
+  // 英文优先：默认英文；用户切换后持久保存，下次打开沿用。
+  const [lang, setLang] = useState<Lang>(initialLang);
+  const t = STRINGS[lang];
+  const changeLang = (next: Lang) => {
+    setLang(next);
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, next);
+    } catch {
+      // 存储不可用时仅本次会话生效。
+    }
+  };
+  useEffect(() => {
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  }, [lang]);
   const [tab, setTab] = useState<"connections" | "records">("connections");
   const [search, setSearch] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -391,11 +780,13 @@ export function App() {
         officialQuery.refetch({ throwOnError: true }),
         queryClient.invalidateQueries({ queryKey: ["repoSnapshot"] }),
       ]);
-      setNotice({ kind: "ok", text: "已刷新" });
+      setNotice({ kind: "ok", text: t.refreshed });
     } catch (e) {
       setNotice({
         kind: "err",
-        text: `刷新失败：${e instanceof Error ? e.message : "请重试"}`,
+        text: t.refreshFailed(
+          e instanceof Error ? translateServerError(e.message, lang) : t.retry,
+        ),
       });
     } finally {
       setRefreshing(false);
@@ -439,23 +830,22 @@ export function App() {
     mutationFn: (args: Parameters<typeof api.createConnection>[0]) => api.createConnection(args),
     onSuccess: () => {
       setShowCreate(false);
-      setNotice({
-        kind: "ok",
-        text: "已登记。等 MM 同步认证链接后，点「填写 token 完成认证」填一次即可",
-      });
+      setNotice({ kind: "ok", text: t.createSuccess });
       invalidate();
     },
-    onError: (e) => setNotice({ kind: "err", text: `登记失败：${e.message}` }),
+    onError: (e) =>
+      setNotice({ kind: "err", text: t.createFailed(translateServerError(e.message, lang)) }),
   });
 
   const updateMutation = useMutation({
     mutationFn: (args: Parameters<typeof api.updateConnection>[0]) => api.updateConnection(args),
     onSuccess: () => {
       setEditing(null);
-      setNotice({ kind: "ok", text: "已保存" });
+      setNotice({ kind: "ok", text: t.saved });
       invalidate();
     },
-    onError: (e) => setNotice({ kind: "err", text: `保存失败：${e.message}` }),
+    onError: (e) =>
+      setNotice({ kind: "err", text: t.saveFailed(translateServerError(e.message, lang)) }),
   });
 
   // 更换 token：重置为待认证，等待 MM 同步新认证链接。
@@ -463,13 +853,11 @@ export function App() {
     mutationFn: (id: number) => api.requestKeyReplacement({ id }),
     onSuccess: () => {
       setReplacing(null);
-      setNotice({
-        kind: "ok",
-        text: "已发起更换，等 MM 同步新链接后填一次新 token",
-      });
+      setNotice({ kind: "ok", text: t.replaceStarted });
       invalidate();
     },
-    onError: (e) => setNotice({ kind: "err", text: `发起更换失败：${e.message}` }),
+    onError: (e) =>
+      setNotice({ kind: "err", text: t.replaceFailed(translateServerError(e.message, lang)) }),
   });
 
   const updateRegisteredMutation = useMutation({
@@ -482,23 +870,22 @@ export function App() {
           ? { ...v, name: args.name, permissionNote: args.permissionNote, note: args.note }
           : v,
       );
-      setNotice({ kind: "ok", text: "已更新" });
+      setNotice({ kind: "ok", text: t.updated });
       invalidate();
     },
-    onError: (e) => setNotice({ kind: "err", text: `更新失败：${e.message}` }),
+    onError: (e) =>
+      setNotice({ kind: "err", text: t.updateFailed(translateServerError(e.message, lang)) }),
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => api.deleteConnection({ id }),
     onSuccess: () => {
       setDeleting(null);
-      setNotice({
-        kind: "ok",
-        text: "记录已删除，待 MM 跟进三处解除；请去 Muse 设置解除关联、去服务方撤销 token",
-      });
+      setNotice({ kind: "ok", text: t.deletedNotice });
       invalidate();
     },
-    onError: (e) => setNotice({ kind: "err", text: `删除失败：${e.message}` }),
+    onError: (e) =>
+      setNotice({ kind: "err", text: t.deleteFailed(translateServerError(e.message, lang)) }),
   });
 
   const connections = useMemo(() => connectionsQuery.data?.connections ?? [], [connectionsQuery.data]);
@@ -543,6 +930,7 @@ export function App() {
   }, [notice]);
 
   return (
+    <LangContext.Provider value={{ lang, t }}>
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <main className="mx-auto w-full max-w-3xl px-4 pb-10 pt-5 sm:px-6">
@@ -552,44 +940,67 @@ export function App() {
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 dark:bg-black/10">
               <ShieldCheck size={22} />
             </span>
-            <div className="min-w-0">
-              <h1 className="text-lg font-semibold leading-snug">Token 权限管理</h1>
-              <p className="mt-1 text-sm leading-relaxed opacity-80">
-                登记信息 → 填一次 token 完成认证 → MM 验证后可直接执行。token 密文存平台安全凭证库，
-                不经过 Space
-              </p>
+            <h1 className="min-w-0 flex-1 pt-2 text-lg font-semibold leading-snug">
+              {t.heroTitle}
+            </h1>
+            <div
+              role="group"
+              aria-label={t.languageAria}
+              className="flex shrink-0 rounded-full bg-white/15 p-1 text-[13px] font-medium dark:bg-black/10"
+            >
+              {(
+                [
+                  { key: "en", label: "EN" },
+                  { key: "zh", label: "中文" },
+                ] as const
+              ).map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  aria-pressed={lang === option.key}
+                  onClick={() => changeLang(option.key)}
+                  className={`min-h-0 whitespace-nowrap rounded-full px-3 py-1.5 transition ${
+                    lang === option.key
+                      ? "bg-[var(--on-accent)] text-[var(--accent)]"
+                      : "opacity-75 hover:opacity-100"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
             </div>
           </div>
+          <p className="mt-3 text-sm leading-relaxed opacity-80">{t.heroSubtitle}</p>
           <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/15 px-3 py-1.5 dark:bg-black/10">
-              <KeyRound size={14} /> {connections.length} 条连接
+              <KeyRound size={14} /> {t.connectionsCount(connections.length)}
             </span>
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/15 px-3 py-1.5 dark:bg-black/10">
-              <Zap size={14} /> {executableCount} 条已认证
+              <Zap size={14} /> {t.verifiedCount(executableCount)}
             </span>
             {pendingAuthCount > 0 && (
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/15 px-3 py-1.5 dark:bg-black/10">
-                <ExternalLink size={14} /> {pendingAuthCount} 条待认证
+                <ExternalLink size={14} /> {t.pendingCount(pendingAuthCount)}
               </span>
             )}
             <span className="ml-auto inline-flex items-center gap-2">
               <button
                 type="button"
-                aria-label="刷新数据"
-                title="刷新（每 15 秒自动刷新）"
+                aria-label={t.refreshAria}
+                title={t.refreshTitle}
                 disabled={refreshing}
                 onClick={() => void handleRefresh()}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/15 px-4 py-2 font-medium transition hover:bg-white/25 disabled:opacity-60 dark:bg-black/10 dark:hover:bg-black/20"
               >
                 <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
-                {refreshing ? "刷新中" : "刷新"}
+                {refreshing ? t.refreshing : t.refresh}
               </button>
               <button
                 type="button"
                 onClick={() => setShowCreate(true)}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--on-accent)] px-4 py-2 font-medium text-[var(--accent)] transition hover:opacity-85"
               >
-                <Plus size={16} /> 新增连接
+                <Plus size={16} /> {t.addConnection}
               </button>
             </span>
           </div>
@@ -614,7 +1025,7 @@ export function App() {
               <p className="min-w-0 text-center">{notice.text}</p>
               <button
                 type="button"
-                aria-label="关闭提示"
+                aria-label={t.closeNotice}
                 onClick={() => setNotice(null)}
                 className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full opacity-70 transition hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
               >
@@ -628,8 +1039,8 @@ export function App() {
         <div className="mt-5 flex rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
           {(
             [
-              { key: "connections", label: "连接列表", icon: <KeyRound size={15} /> },
-              { key: "records", label: "执行记录", icon: <History size={15} /> },
+              { key: "connections", label: t.tabConnections, icon: <KeyRound size={15} /> },
+              { key: "records", label: t.tabRecords, icon: <History size={15} /> },
             ] as const
           ).map((t) => (
             <button
@@ -655,17 +1066,17 @@ export function App() {
             <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
               <div
                 role="group"
-                aria-label="状态筛选"
+                aria-label={t.filterAria}
                 className="flex max-w-full flex-wrap items-center gap-1.5 sm:gap-2"
               >
                 <ListFilter size={15} className="shrink-0 text-[var(--dim)]" />
                 {(
                   [
-                    { key: "all", label: "全部" },
-                    { key: "pending_auth", label: "待认证" },
-                    { key: "executable", label: "已认证" },
-                    { key: "invalid", label: "验证未通过" },
-                    { key: "pending_delete", label: "待删除" },
+                    { key: "all", label: t.filterAll },
+                    { key: "pending_auth", label: t.filterPending },
+                    { key: "executable", label: t.filterVerified },
+                    { key: "invalid", label: t.filterInvalid },
+                    { key: "pending_delete", label: t.filterPendingDelete },
                   ] as const
                 ).map(
                   (s) => (
@@ -689,17 +1100,17 @@ export function App() {
                 <Search size={17} className="search-icon shrink-0 text-[var(--dim)]" />
                 <input
                   ref={searchInputRef}
-                  aria-label="搜索连接"
+                  aria-label={t.searchAria}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="搜索名称、服务…"
+                  placeholder={t.searchPlaceholder}
                   autoComplete="off"
                   className="w-full min-w-0 bg-transparent py-2.5 pr-10 text-sm text-[var(--text)] caret-[var(--text)] outline-none placeholder:text-[var(--dim)]"
                 />
                 {search && (
                   <button
                     type="button"
-                    aria-label="清空搜索"
+                    aria-label={t.clearSearch}
                     // mousedown 先拦截，避免输入框失焦；点击清空后焦点仍留在搜索框。
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
@@ -718,18 +1129,20 @@ export function App() {
             <div className="mt-4 space-y-3">
               {connectionsQuery.isPending && (
                 <p className="rounded-[28px] border border-[var(--border)] bg-[var(--surface)] px-5 py-10 text-center text-sm text-[var(--dim)]">
-                  正在加载连接记录…
+                  {t.loadingConnections}
                 </p>
               )}
               {connectionsQuery.isError && (
                 <div className="rounded-[28px] border border-[var(--border)] bg-[var(--surface)] px-5 py-10 text-center">
-                  <p className="text-sm text-[var(--dim)]">加载失败：{connectionsQuery.error.message}</p>
+                  <p className="text-sm text-[var(--dim)]">
+                    {t.loadFailed(translateServerError(connectionsQuery.error.message, lang))}
+                  </p>
                   <button
                     type="button"
                     onClick={() => void connectionsQuery.refetch()}
                     className="mt-3 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)]"
                   >
-                    重新加载
+                    {t.reload}
                   </button>
                 </div>
               )}
@@ -737,12 +1150,10 @@ export function App() {
                 <div className="rounded-[28px] border border-dashed border-[var(--border)] bg-[var(--surface)] px-5 py-12 text-center">
                   <KeyRound size={28} className="mx-auto text-[var(--dim)]" />
                   <p className="mt-3 font-medium">
-                    {connections.length === 0 ? "还没有任何 token 连接" : "没有符合条件的连接"}
+                    {connections.length === 0 ? t.emptyNoneTitle : t.emptyNoMatchTitle}
                   </p>
                   <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
-                    {connections.length === 0
-                      ? "点「新增连接」登记信息，token 之后只填一次"
-                      : "换个关键词或状态筛选试试"}
+                    {connections.length === 0 ? t.emptyNoneHint : t.emptyNoMatchHint}
                   </p>
                   {connections.length === 0 && (
                     <button
@@ -750,7 +1161,7 @@ export function App() {
                       onClick={() => setShowCreate(true)}
                       className="mt-4 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)]"
                     >
-                      <Plus size={15} /> 新增连接
+                      <Plus size={15} /> {t.addConnection}
                     </button>
                   )}
                 </div>
@@ -776,11 +1187,11 @@ export function App() {
                         <span
                           className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${statusStyleOf(c)}`}
                         >
-                          {statusLabelOf(c)}
+                          {statusLabelOf(c, t)}
                         </span>
                         <p className="min-w-0 truncate text-sm text-[var(--dim)]">
-                          {c.service} · {PLACEMENT_LABEL[c.placement]}
-                          {c.placementDetail ? `（${c.placementDetail}）` : ""}
+                          {c.service} · {placementLabel(c.placement, t)}
+                          {c.placementDetail ? t.paren(c.placementDetail) : ""}
                         </p>
                       </div>
                     </div>
@@ -791,20 +1202,20 @@ export function App() {
                   </div>
                   <dl className="mt-3 space-y-2 text-sm">
                     <div className="flex gap-2">
-                      <dt className="w-20 shrink-0 text-[var(--dim)]">目标地址</dt>
+                      <dt className="w-24 shrink-0 text-[var(--dim)]">{t.targetLabel}</dt>
                       <dd className="min-w-0 truncate font-mono text-[13px] leading-5" title={c.target}>
                         {c.target}
                       </dd>
                     </div>
                     {c.permissionNote && (
                       <div className="flex gap-2">
-                        <dt className="w-20 shrink-0 text-[var(--dim)]">权限说明</dt>
+                        <dt className="w-24 shrink-0 text-[var(--dim)]">{t.permissionLabel}</dt>
                         <dd className="min-w-0 leading-relaxed">{c.permissionNote}</dd>
                       </div>
                     )}
                     {c.note && (
                       <div className="flex gap-2">
-                        <dt className="w-20 shrink-0 text-[var(--dim)]">备注</dt>
+                        <dt className="w-24 shrink-0 text-[var(--dim)]">{t.noteLabel}</dt>
                         <dd className="min-w-0 leading-relaxed text-[var(--dim)]">{c.note}</dd>
                       </div>
                     )}
@@ -815,13 +1226,13 @@ export function App() {
                     <div className="mt-3">
                       {!c.executable && c.status !== "pending_delete" && c.authLink && (
                         <p className="text-sm leading-relaxed text-[var(--dim)]">
-                          填完告诉 MM，MM 验证通过后即可执行
+                          {t.hintAfterEnter}
                         </p>
                       )}
                       {c.executable && (
                         <p className="flex items-center gap-1.5 text-sm leading-relaxed text-[var(--dim)]">
                           <Zap size={14} className="shrink-0" />
-                          MM 验证通过{c.executableAt ? `（${formatTime(c.executableAt)}）` : ""}
+                          {t.verifiedByMm(c.executableAt ? formatTime(c.executableAt, lang) : "")}
                         </p>
                       )}
                     </div>
@@ -834,7 +1245,7 @@ export function App() {
                         onClick={() => setViewing(c)}
                         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
                       >
-                        <Eye size={14} /> 预览
+                        <Eye size={14} /> {t.preview}
                       </button>
                     ) : (
                       <>
@@ -845,7 +1256,7 @@ export function App() {
                             onClick={() => setExecuting(c)}
                             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
                           >
-                            <FolderGit2 size={14} /> 查看仓库文件
+                            <FolderGit2 size={14} /> {t.viewRepoFiles}
                           </button>
                         )}
                         <button
@@ -857,7 +1268,7 @@ export function App() {
                               : "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85"
                           }
                         >
-                          <Eye size={14} /> 预览
+                          <Eye size={14} /> {t.preview}
                         </button>
                         {(c.status === "pending_registration" || c.status === "invalid") && (
                           <button
@@ -865,7 +1276,7 @@ export function App() {
                             onClick={() => setEditing(c)}
                             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
                           >
-                            <Pencil size={14} /> 编辑信息
+                            <Pencil size={14} /> {t.editDetails}
                           </button>
                         )}
                         {c.status === "registered" && (
@@ -874,7 +1285,7 @@ export function App() {
                             onClick={() => setUpdating(c)}
                             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
                           >
-                            <Pencil size={14} /> 更新
+                            <Pencil size={14} /> {t.update}
                           </button>
                         )}
                         {c.status === "registered" && (
@@ -883,7 +1294,7 @@ export function App() {
                             onClick={() => setReplacing(c)}
                             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2 text-sm transition hover:bg-[var(--surface-alt)]"
                           >
-                            <RefreshCw size={14} /> 更换 token
+                            <RefreshCw size={14} /> {t.replaceToken}
                           </button>
                         )}
                       </>
@@ -893,7 +1304,7 @@ export function App() {
                       onClick={() => setDeleting(c)}
                       className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-red-200 px-4 py-2 text-sm text-red-600 transition hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
                     >
-                      <Trash2 size={14} /> 删除
+                      <Trash2 size={14} /> {t.deleteBtn}
                     </button>
                   </div>
                 </article>
@@ -902,13 +1313,13 @@ export function App() {
 
             {/* 官方连接（只读）：只加入已成功连接的官方服务 */}
             {officialConnections.length > 0 && (
-              <section aria-label="官方连接" className="mt-8">
+              <section aria-label={t.officialSection} className="mt-8">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
                   <h2 className="flex items-center gap-1.5 font-semibold">
-                    <BadgeCheck size={17} aria-hidden /> 官方连接
+                    <BadgeCheck size={17} aria-hidden /> {t.officialSection}
                   </h2>
                   <span className="text-sm text-[var(--dim)]">
-                    已成功连接 · 只读，管理去 Muse 设置
+                    {t.officialSectionNote}
                   </span>
                 </div>
                 <div className="mt-3 space-y-3">
@@ -922,24 +1333,26 @@ export function App() {
         ) : (
           <section className="mt-4 rounded-[28px] border border-[var(--border)] bg-[var(--surface)] p-5">
             {recordsQuery.isPending && (
-              <p className="py-8 text-center text-sm text-[var(--dim)]">正在加载执行记录…</p>
+              <p className="py-8 text-center text-sm text-[var(--dim)]">{t.loadingRecords}</p>
             )}
             {recordsQuery.isError && (
               <div className="py-8 text-center">
-                <p className="text-sm text-[var(--dim)]">加载失败：{recordsQuery.error.message}</p>
+                <p className="text-sm text-[var(--dim)]">
+                {t.loadFailed(translateServerError(recordsQuery.error.message, lang))}
+              </p>
                 <button
                   type="button"
                   onClick={() => void recordsQuery.refetch()}
                   className="mt-3 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--on-accent)]"
                 >
-                  重新加载
+                  {t.reload}
                 </button>
               </div>
             )}
             {!recordsQuery.isPending && !recordsQuery.isError && records.length === 0 && (
               <div className="py-10 text-center">
                 <History size={28} className="mx-auto text-[var(--dim)]" />
-                <p className="mt-3 font-medium">还没有执行记录</p>
+                <p className="mt-3 font-medium">{t.emptyRecords}</p>
               </div>
             )}
             <ol className="relative space-y-5">
@@ -961,7 +1374,7 @@ export function App() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="min-w-0 truncate font-medium">{r.connectionName}</span>
                       <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--surface-alt)] px-2.5 py-0.5 text-xs">
-                        {OP_LABEL[r.opType]}
+                        {opLabel(r.opType, t)}
                       </span>
                       <span
                         className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
@@ -972,10 +1385,10 @@ export function App() {
                               : "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900"
                         }`}
                       >
-                        {RESULT_LABEL[r.result]}
+                        {resultLabel(r.result, t)}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-[var(--dim)]">{formatTime(r.createdAt)}</p>
+                    <p className="mt-0.5 text-xs text-[var(--dim)]">{formatTime(r.createdAt, lang)}</p>
                     {r.note && <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{r.note}</p>}
                   </div>
                 </li>
@@ -1022,9 +1435,9 @@ export function App() {
         />
       )}
       {replacing && (
-        <Modal title={`更换 token · ${replacing.name}`} onClose={() => setReplacing(null)}>
+        <Modal title={t.replaceTitle(replacing.name)} onClose={() => setReplacing(null)}>
           <p className="text-center text-sm leading-relaxed text-[var(--dim)]">
-            确认后回到待认证：MM 同步新链接，你填一次新 token 重新认证；期间暂停执行
+            {t.replaceBody}
           </p>
           <div className="mt-5 flex gap-2">
             <button
@@ -1032,7 +1445,7 @@ export function App() {
               onClick={() => setReplacing(null)}
               className="flex-1 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--surface-alt)]"
             >
-              取消
+              {t.cancel}
             </button>
             <button
               type="button"
@@ -1040,7 +1453,7 @@ export function App() {
               onClick={() => replaceMutation.mutate(replacing.id)}
               className="flex-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85 disabled:opacity-50"
             >
-              {replaceMutation.isPending ? "处理中…" : "确认更换"}
+              {replaceMutation.isPending ? t.processing : t.confirmReplace}
             </button>
           </div>
         </Modal>
@@ -1049,16 +1462,16 @@ export function App() {
         <RepoFilesForm connection={executing} onClose={() => setExecuting(null)} />
       )}
       {deleting && (
-        <Modal title="删除这条连接？" onClose={() => setDeleting(null)}>
+        <Modal title={t.deleteTitle} onClose={() => setDeleting(null)}>
           <p className="text-center text-sm leading-relaxed text-[var(--dim)]">
-            删除「{deleting.name}」的 Space 记录，并生成待 MM 执行操作跟进
+            {t.deleteBody(deleting.name)}
           </p>
           <div className="mt-3 rounded-3xl bg-red-50 px-5 py-3.5 text-sm leading-relaxed text-red-800 ring-1 ring-red-200 dark:bg-red-950/40 dark:text-red-200 dark:ring-red-900">
-            <p className="text-center font-medium">彻底失效要三处都清干净：</p>
+            <p className="text-center font-medium">{t.deleteCleanTitle}</p>
             <ol className="mt-1.5 list-decimal space-y-1 pl-5">
-              <li>Space 记录（这一步）；</li>
-              <li>Muse 设置：解除自定义连接器关联；</li>
-              <li>{deleting.service}：撤销这个 token</li>
+              <li>{t.deleteStep1}</li>
+              <li>{t.deleteStep2}</li>
+              <li>{t.deleteStep3(deleting.service)}</li>
             </ol>
           </div>
           <div className="mt-5 flex gap-2">
@@ -1067,7 +1480,7 @@ export function App() {
               onClick={() => setDeleting(null)}
               className="flex-1 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--surface-alt)]"
             >
-              取消
+              {t.cancel}
             </button>
             <button
               type="button"
@@ -1075,12 +1488,13 @@ export function App() {
               onClick={() => deleteMutation.mutate(deleting.id)}
               className="flex-1 whitespace-nowrap rounded-full bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
             >
-              {deleteMutation.isPending ? "处理中…" : "确认删除"}
+              {deleteMutation.isPending ? t.processing : t.confirmDelete}
             </button>
           </div>
         </Modal>
       )}
     </div>
+    </LangContext.Provider>
   );
 }
 
@@ -1093,6 +1507,7 @@ function CreateForm({
   onClose: () => void;
   onSubmit: (args: Parameters<typeof api.createConnection>[0]) => Promise<unknown>;
 }) {
+  const { lang, t } = useLang();
   const [name, setName] = useState("");
   const [service, setService] = useState("");
   const [target, setTarget] = useState("");
@@ -1105,9 +1520,9 @@ function CreateForm({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (pending) return;
-    if (!name.trim()) return setError("请填写名称");
-    if (!service.trim()) return setError("请填写服务");
-    if (!target.trim()) return setError("请填写目标地址");
+    if (!name.trim()) return setError(t.errName);
+    if (!service.trim()) return setError(t.errService);
+    if (!target.trim()) return setError(t.errTarget);
     setError("");
     try {
       await onSubmit({
@@ -1120,19 +1535,23 @@ function CreateForm({
         note: note.trim(),
       });
     } catch (err) {
-      setError(`登记失败：${err instanceof Error ? err.message : "请重试"}`);
+      setError(
+        t.createFailed(
+          err instanceof Error ? translateServerError(err.message, lang) : t.retry,
+        ),
+      );
     }
   };
 
   return (
-    <Modal title="新增 token 连接" onClose={onClose}>
+    <Modal title={t.createTitle} onClose={onClose}>
       <p className="mb-4 rounded-3xl bg-[var(--surface-alt)] px-5 py-3.5 text-center text-sm leading-relaxed text-[var(--dim)]">
-        只填信息，不填 token。登记后 MM 同步认证链接，你填一次 token 完成认证
+        {t.createIntro}
       </p>
       <form onSubmit={submit} className="space-y-4">
         <div>
           <label htmlFor="create-name" className={labelClass}>
-            名称 *
+            {t.nameLabel} *
           </label>
           <input
             id="create-name"
@@ -1140,13 +1559,13 @@ function CreateForm({
             className={inputClass}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="如 GitHub（主仓库）"
+            placeholder={t.namePlaceholder}
           />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="create-service" className={labelClass}>
-              服务 *
+              {t.serviceLabel} *
             </label>
             <input
               id="create-service"
@@ -1154,12 +1573,12 @@ function CreateForm({
               className={inputClass}
               value={service}
               onChange={(e) => setService(e.target.value)}
-              placeholder="如 GitHub / OpenAI"
+              placeholder={t.servicePlaceholder}
             />
           </div>
           <div>
             <label htmlFor="create-target" className={labelClass}>
-              目标地址 *
+              {t.targetFieldLabel} *
             </label>
             <input
               id="create-target"
@@ -1167,14 +1586,14 @@ function CreateForm({
               className={`${inputClass} font-mono text-[13px]`}
               value={target}
               onChange={(e) => setTarget(e.target.value)}
-              placeholder="如 api.github.com"
+              placeholder={t.targetPlaceholder}
             />
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="create-placement" className={labelClass}>
-              token 放置方式
+              {t.placementLabel}
             </label>
             <select
               id="create-placement"
@@ -1182,15 +1601,15 @@ function CreateForm({
               value={placement}
               onChange={(e) => setPlacement(e.target.value as Placement)}
             >
-              <option value="bearer">Bearer 头</option>
-              <option value="x_api_key">X-API-Key 头</option>
-              <option value="custom_header">自定义头</option>
-              <option value="query_param">查询参数</option>
+              <option value="bearer">{t.placementBearer}</option>
+              <option value="x_api_key">{t.placementXApiKey}</option>
+              <option value="custom_header">{t.placementCustomHeader}</option>
+              <option value="query_param">{t.placementQueryParam}</option>
             </select>
           </div>
           <div>
             <label htmlFor="create-placement-detail" className={labelClass}>
-              放置细节（可选）
+              {t.placementDetailLabel}
             </label>
             <input
               id="create-placement-detail"
@@ -1198,13 +1617,13 @@ function CreateForm({
               className={inputClass}
               value={placementDetail}
               onChange={(e) => setPlacementDetail(e.target.value)}
-              placeholder="如头名 Authorization"
+              placeholder={t.placementDetailPlaceholder}
             />
           </div>
         </div>
         <div>
           <label htmlFor="create-permission" className={labelClass}>
-            权限说明
+            {t.permissionLabel}
           </label>
           <textarea
             id="create-permission"
@@ -1212,12 +1631,12 @@ function CreateForm({
             className={`${inputClass} min-h-20 resize-y`}
             value={permissionNote}
             onChange={(e) => setPermissionNote(e.target.value)}
-            placeholder="如只读、仅限某个仓库、读写范围、过期时间…"
+            placeholder={t.permissionPlaceholder}
           />
         </div>
         <div>
           <label htmlFor="create-note" className={labelClass}>
-            备注
+            {t.noteLabel}
           </label>
           <textarea
             id="create-note"
@@ -1225,7 +1644,7 @@ function CreateForm({
             className={`${inputClass} min-h-16 resize-y`}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="其他需要记下的事"
+            placeholder={t.notePlaceholder}
           />
         </div>
         {error && (
@@ -1242,14 +1661,14 @@ function CreateForm({
             onClick={onClose}
             className="flex-1 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--surface-alt)]"
           >
-            取消
+            {t.cancel}
           </button>
           <button
             type="submit"
             disabled={pending}
             className="flex-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85 disabled:opacity-50"
           >
-            {pending ? "登记中…" : "登记信息"}
+            {pending ? t.registering : t.registerBtn}
           </button>
         </div>
       </form>
@@ -1268,6 +1687,7 @@ function EditForm({
   onClose: () => void;
   onSubmit: (args: Parameters<typeof api.updateConnection>[0]) => void;
 }) {
+  const { t } = useLang();
   const [name, setName] = useState(connection.name);
   const [service, setService] = useState(connection.service);
   const [target, setTarget] = useState(connection.target);
@@ -1280,9 +1700,9 @@ function EditForm({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (pending) return;
-    if (!name.trim()) return setError("请填写名称");
-    if (!service.trim()) return setError("请填写服务");
-    if (!target.trim()) return setError("请填写目标地址");
+    if (!name.trim()) return setError(t.errName);
+    if (!service.trim()) return setError(t.errService);
+    if (!target.trim()) return setError(t.errTarget);
     setError("");
     onSubmit({
       id: connection.id,
@@ -1299,14 +1719,14 @@ function EditForm({
   };
 
   return (
-    <Modal title={`编辑信息 · ${connection.name}`} onClose={onClose}>
+    <Modal title={t.editTitle(connection.name)} onClose={onClose}>
       <p className="mb-4 rounded-3xl bg-[var(--surface-alt)] px-5 py-3.5 text-center text-sm leading-relaxed text-[var(--dim)]">
-        未完成认证前可改信息；token 不在这里填
+        {t.editIntro}
       </p>
       <form onSubmit={submit} className="space-y-4">
         <div>
           <label htmlFor="edit-name" className={labelClass}>
-            名称 *
+            {t.nameLabel} *
           </label>
           <input
             id="edit-name"
@@ -1319,7 +1739,7 @@ function EditForm({
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="edit-service" className={labelClass}>
-              服务 *
+              {t.serviceLabel} *
             </label>
             <input
               id="edit-service"
@@ -1331,7 +1751,7 @@ function EditForm({
           </div>
           <div>
             <label htmlFor="edit-target" className={labelClass}>
-              目标地址 *
+              {t.targetFieldLabel} *
             </label>
             <input
               id="edit-target"
@@ -1345,7 +1765,7 @@ function EditForm({
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="edit-placement" className={labelClass}>
-              token 放置方式
+              {t.placementLabel}
             </label>
             <select
               id="edit-placement"
@@ -1353,15 +1773,15 @@ function EditForm({
               value={placement}
               onChange={(e) => setPlacement(e.target.value as Placement)}
             >
-              <option value="bearer">Bearer 头</option>
-              <option value="x_api_key">X-API-Key 头</option>
-              <option value="custom_header">自定义头</option>
-              <option value="query_param">查询参数</option>
+              <option value="bearer">{t.placementBearer}</option>
+              <option value="x_api_key">{t.placementXApiKey}</option>
+              <option value="custom_header">{t.placementCustomHeader}</option>
+              <option value="query_param">{t.placementQueryParam}</option>
             </select>
           </div>
           <div>
             <label htmlFor="edit-placement-detail" className={labelClass}>
-              放置细节（可选）
+              {t.placementDetailLabel}
             </label>
             <input
               id="edit-placement-detail"
@@ -1374,7 +1794,7 @@ function EditForm({
         </div>
         <div>
           <label htmlFor="edit-permission" className={labelClass}>
-            权限说明
+            {t.permissionLabel}
           </label>
           <textarea
             id="edit-permission"
@@ -1382,12 +1802,12 @@ function EditForm({
             className={`${inputClass} min-h-20 resize-y`}
             value={permissionNote}
             onChange={(e) => setPermissionNote(e.target.value)}
-            placeholder="如只读、仅限某个仓库、读写范围、过期时间…"
+            placeholder={t.permissionPlaceholder}
           />
         </div>
         <div>
           <label htmlFor="edit-note" className={labelClass}>
-            备注
+            {t.noteLabel}
           </label>
           <textarea
             id="edit-note"
@@ -1408,14 +1828,14 @@ function EditForm({
             onClick={onClose}
             className="flex-1 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--surface-alt)]"
           >
-            取消
+            {t.cancel}
           </button>
           <button
             type="submit"
             disabled={pending}
             className="flex-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85 disabled:opacity-50"
           >
-            {pending ? "保存中…" : "保存信息"}
+            {pending ? t.saving : t.saveDetails}
           </button>
         </div>
       </form>
@@ -1435,6 +1855,7 @@ function UpdateRegisteredForm({
   onClose: () => void;
   onSubmit: (args: { name: string; permissionNote: string; note: string }) => void;
 }) {
+  const { t } = useLang();
   const [name, setName] = useState(connection.name);
   const [permissionNote, setPermissionNote] = useState(connection.permissionNote);
   const [note, setNote] = useState(connection.note);
@@ -1442,7 +1863,7 @@ function UpdateRegisteredForm({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (pending) return;
-    if (!name.trim()) return setError("请填写名称");
+    if (!name.trim()) return setError(t.errName);
     setError("");
     onSubmit({
       name: name.trim(),
@@ -1451,14 +1872,14 @@ function UpdateRegisteredForm({
     });
   };
   return (
-    <Modal title={`更新 · ${connection.name}`} onClose={onClose}>
+    <Modal title={t.updateTitle(connection.name)} onClose={onClose}>
       <p className="mb-4 rounded-3xl bg-[var(--surface-alt)] px-5 py-3.5 text-center text-sm leading-relaxed text-[var(--dim)]">
-        可更新名称、权限说明、备注，其余信息锁定只读；更新会记一条执行记录
+        {t.updateIntro}
       </p>
       <form onSubmit={submit} className="space-y-4">
         <div>
           <label htmlFor="update-name" className={labelClass}>
-            名称 *
+            {t.nameLabel} *
           </label>
           <input
             id="update-name"
@@ -1466,7 +1887,7 @@ function UpdateRegisteredForm({
             className={inputClass}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="如 My_GitHub"
+            placeholder={t.updateNamePlaceholder}
           />
           {error && (
             <p role="alert" className="mt-1.5 text-sm text-red-600 dark:text-red-400">
@@ -1476,7 +1897,7 @@ function UpdateRegisteredForm({
         </div>
         <div>
           <label htmlFor="update-permission" className={labelClass}>
-            权限说明
+            {t.permissionLabel}
           </label>
           <textarea
             id="update-permission"
@@ -1484,12 +1905,12 @@ function UpdateRegisteredForm({
             className={`${inputClass} min-h-20 resize-y`}
             value={permissionNote}
             onChange={(e) => setPermissionNote(e.target.value)}
-            placeholder="如只读、仅限某个仓库、读写范围、过期时间…"
+            placeholder={t.permissionPlaceholder}
           />
         </div>
         <div>
           <label htmlFor="update-note" className={labelClass}>
-            备注
+            {t.noteLabel}
           </label>
           <textarea
             id="update-note"
@@ -1497,7 +1918,7 @@ function UpdateRegisteredForm({
             className={`${inputClass} min-h-16 resize-y`}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="其他需要记下的事"
+            placeholder={t.notePlaceholder}
           />
         </div>
         <div className="flex gap-2">
@@ -1506,14 +1927,14 @@ function UpdateRegisteredForm({
             onClick={onClose}
             className="flex-1 whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--surface-alt)]"
           >
-            取消
+            {t.cancel}
           </button>
           <button
             type="submit"
             disabled={pending}
             className="flex-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-[var(--on-accent)] transition hover:opacity-85 disabled:opacity-50"
           >
-            {pending ? "保存中…" : "保存更新"}
+            {pending ? t.saving : t.saveUpdate}
           </button>
         </div>
       </form>
@@ -1532,6 +1953,7 @@ function ViewDetail({
   onClose: () => void;
   onUpdate?: () => void;
 }) {
+  const { lang, t } = useLang();
   const showSnapshot = canViewRepoFiles(connection);
   const snapshotQuery = useQuery({
     queryKey: ["repoSnapshot", connection.id],
@@ -1541,36 +1963,36 @@ function ViewDetail({
   const snapshot = snapshotQuery.data?.snapshot ?? null;
   const rows: { label: string; value: ReactNode }[] = [
     {
-      label: "状态",
+      label: t.statusLabel,
       value: (
         <span
           className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${statusStyleOf(connection)}`}
         >
-          {statusLabelOf(connection)}
+          {statusLabelOf(connection, t)}
         </span>
       ),
     },
-    { label: "服务", value: connection.service },
+    { label: t.serviceLabel, value: connection.service },
     {
-      label: "目标地址",
+      label: t.targetLabel,
       value: <span className="break-all font-mono text-[13px]">{connection.target}</span>,
     },
     {
-      label: "放置方式",
-      value: `${PLACEMENT_LABEL[connection.placement]}${connection.placementDetail ? `（${connection.placementDetail}）` : ""}`,
+      label: t.placementFieldLabel,
+      value: `${placementLabel(connection.placement, t)}${connection.placementDetail ? t.paren(connection.placementDetail) : ""}`,
     },
     ...(connection.permissionNote
-      ? [{ label: "权限说明", value: connection.permissionNote }]
+      ? [{ label: t.permissionLabel, value: connection.permissionNote }]
       : []),
-    ...(connection.note ? [{ label: "备注", value: connection.note }] : []),
+    ...(connection.note ? [{ label: t.noteLabel, value: connection.note }] : []),
     ...(connection.executable && connection.executableAt
-      ? [{ label: "验证时间", value: formatTime(connection.executableAt) }]
+      ? [{ label: t.verifiedAtLabel, value: formatTime(connection.executableAt, lang) }]
       : []),
-    { label: "更新时间", value: formatTime(connection.updatedAt) },
+    { label: t.updatedAtLabel, value: formatTime(connection.updatedAt, lang) },
   ];
   return (
     <Modal
-      title={`预览 · ${connection.name}`}
+      title={t.viewTitle(connection.name)}
       onClose={onClose}
       headerExtra={<TimeBadge iso={connection.createdAt} />}
     >
@@ -1580,18 +2002,14 @@ function ViewDetail({
         </div>
         {!connection.executable && connection.status !== "pending_delete" && (
           <p className="mt-2.5 text-center text-sm leading-relaxed text-[var(--dim)]">
-            {connection.authLink
-              ? "点卡片上的「填写 token 完成认证」填一次 token，填完告诉 MM 验证"
-              : "等待 MM 同步认证链接"}
+            {connection.authLink ? t.viewHintEnter : t.viewHintWaiting}
           </p>
         )}
         {connection.status === "registered" && (
           <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-center text-sm leading-relaxed text-[var(--dim)]">
             <span className="inline-flex items-center gap-1.5">
               <Lock size={15} className="shrink-0" />
-              {connection.executable
-                ? "已认证锁定：名称、权限说明、备注可更新，其余只读。更换 token 走卡片上的「更换 token」"
-                : "已认证锁定：名称、权限说明、备注可更新，其余只读"}
+              {connection.executable ? t.lockedVerified : t.lockedUnverified}
             </span>
             {onUpdate && (
               <button
@@ -1599,7 +2017,7 @@ function ViewDetail({
                 onClick={onUpdate}
                 className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-sm text-[var(--text)] transition hover:bg-[var(--surface-alt)]"
               >
-                <Pencil size={13} /> 更新
+                <Pencil size={13} /> {t.update}
               </button>
             )}
           </div>
@@ -1608,14 +2026,14 @@ function ViewDetail({
       <dl className="space-y-2.5 text-sm">
         {rows.map((row) => (
           <div key={row.label} className="flex items-center gap-2">
-            <dt className="w-20 shrink-0 text-[var(--dim)]">{row.label}</dt>
+            <dt className="w-24 shrink-0 text-[var(--dim)]">{row.label}</dt>
             <dd className="min-w-0 leading-relaxed">{row.value}</dd>
           </div>
         ))}
       </dl>
-      <h3 className="mt-6 text-sm font-semibold">这条连接的执行记录</h3>
+      <h3 className="mt-6 text-sm font-semibold">{t.recordsForConnection}</h3>
       {records.length === 0 ? (
-        <p className="mt-2 text-sm text-[var(--dim)]">还没有执行记录</p>
+        <p className="mt-2 text-sm text-[var(--dim)]">{t.emptyRecords}</p>
       ) : (
         <ol className="mt-3 space-y-4">
           {records.map((r) => (
@@ -1632,10 +2050,10 @@ function ViewDetail({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="whitespace-nowrap rounded-full bg-[var(--surface-alt)] px-2.5 py-0.5 text-xs">
-                    {OP_LABEL[r.opType]}
+                    {opLabel(r.opType, t)}
                   </span>
                   <span className="text-xs text-[var(--dim)]">
-                    {RESULT_LABEL[r.result]} · {formatTime(r.createdAt)}
+                    {resultLabel(r.result, t)} · {formatTime(r.createdAt, lang)}
                   </span>
                 </div>
                 {r.note && (
@@ -1648,23 +2066,23 @@ function ViewDetail({
       )}
       {showSnapshot && (
         <>
-          <h3 className="mt-6 text-sm font-semibold">仓库清单快照</h3>
+          <h3 className="mt-6 text-sm font-semibold">{t.snapshotTitle}</h3>
           {snapshotQuery.isPending ? (
-            <p className="mt-2 text-sm text-[var(--dim)]">正在加载清单快照…</p>
+            <p className="mt-2 text-sm text-[var(--dim)]">{t.loadingSnapshot}</p>
           ) : !snapshot ? (
             <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
-              还没有快照，告诉 MM 读取即可
+              {t.noSnapshotHint}
             </p>
           ) : (
             <>
               <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
                 {snapshot.repo}
-                {snapshot.defaultBranch ? ` · 默认分支 ${snapshot.defaultBranch}` : ""} ·{" "}
-                {snapshot.fileCount} 个文件
-                {snapshot.truncated ? "（已截断）" : ""} · {formatTime(snapshot.createdAt)}
+                {snapshot.defaultBranch ? ` · ${t.defaultBranch(snapshot.defaultBranch)}` : ""} ·{" "}
+                {t.fileCount(snapshot.fileCount)}
+                {snapshot.truncated ? t.truncated : ""} · {formatTime(snapshot.createdAt, lang)}
               </p>
               {snapshot.entries.length === 0 ? (
-                <p className="mt-2 text-sm text-[var(--dim)]">仓库为空</p>
+                <p className="mt-2 text-sm text-[var(--dim)]">{t.repoEmpty}</p>
               ) : (
               <ul className="mt-2 max-h-[32dvh] space-y-1 overflow-y-auto rounded-3xl border border-[var(--border)] p-2">
                 {snapshot.entries.map((entry) => (
@@ -1698,7 +2116,7 @@ function ViewDetail({
           onClick={onClose}
           className="w-full whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--surface-alt)]"
         >
-          关闭
+          {t.close}
         </button>
       </div>
     </Modal>
@@ -1718,6 +2136,7 @@ function RepoFilesForm({
   connection: Connection;
   onClose: () => void;
 }) {
+  const { lang, t } = useLang();
   const [pathSearch, setPathSearch] = useState("");
   const slug = repoSlugOf(connection);
 
@@ -1735,22 +2154,22 @@ function RepoFilesForm({
     : [];
 
   return (
-    <Modal title={`查看仓库文件 · ${connection.name}`} onClose={onClose}>
+    <Modal title={t.repoFilesTitle(connection.name)} onClose={onClose}>
       <div className="mb-4 rounded-3xl bg-[var(--surface-alt)] px-5 py-3.5 text-sm leading-relaxed text-[var(--dim)]">
         <p className="text-center">
-          MM 用已存 token 读取 {slug}，快照同步到这里。需要最新清单告诉 MM
+          {t.repoFilesIntro(slug)}
         </p>
       </div>
 
       {snapshotQuery.isPending && (
-        <p className="py-8 text-center text-sm text-[var(--dim)]">正在加载清单快照…</p>
+        <p className="py-8 text-center text-sm text-[var(--dim)]">{t.loadingSnapshot}</p>
       )}
       {!snapshotQuery.isPending && !snapshot && (
         <div className="rounded-3xl border border-dashed border-[var(--border)] px-5 py-8 text-center">
           <FolderGit2 size={26} className="mx-auto text-[var(--dim)]" />
-          <p className="mt-2.5 font-medium">还没有清单快照</p>
+          <p className="mt-2.5 font-medium">{t.noSnapshotTitle}</p>
           <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
-            告诉 MM 读取 {slug} 即可
+            {t.noSnapshotBody(slug)}
           </p>
         </div>
       )}
@@ -1759,24 +2178,24 @@ function RepoFilesForm({
           <div className="rounded-3xl bg-emerald-50 px-5 py-3.5 text-center text-sm leading-relaxed text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:ring-emerald-900">
             {snapshot.repo}
             {snapshot.defaultBranch ? ` · ${snapshot.defaultBranch}` : ""} ·{" "}
-            {snapshot.fileCount} 个文件
-            {snapshot.truncated ? "（已截断）" : ""} · {formatTime(snapshot.createdAt)}
+            {t.fileCount(snapshot.fileCount)}
+            {snapshot.truncated ? t.truncated : ""} · {formatTime(snapshot.createdAt, lang)}
           </div>
           {snapshot.entries.length > 0 && (
           <div className="search-shell soft-focus-within relative mt-3 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] pl-4">
             <Search size={16} className="search-icon shrink-0 text-[var(--dim)]" />
             <input
-              aria-label="搜索文件路径"
+              aria-label={t.searchPathAria}
               value={pathSearch}
               onChange={(e) => setPathSearch(e.target.value)}
-              placeholder="搜索文件路径…"
+              placeholder={t.searchPathPlaceholder}
               autoComplete="off"
               className="w-full min-w-0 bg-transparent py-2.5 pr-10 text-sm text-[var(--text)] caret-[var(--text)] outline-none placeholder:text-[var(--dim)]"
             />
             {pathSearch && (
               <button
                 type="button"
-                aria-label="清空路径搜索"
+                aria-label={t.clearPathSearch}
                 onClick={() => setPathSearch("")}
                 className="absolute right-1.5 top-1/2 flex h-7 w-7 min-h-0 -translate-y-1/2 items-center justify-center rounded-full text-[var(--dim)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
               >
@@ -1787,7 +2206,7 @@ function RepoFilesForm({
           )}
           {visibleEntries.length === 0 ? (
             <p className="mt-3 text-center text-sm text-[var(--dim)]">
-              {snapshot.entries.length === 0 ? "仓库为空" : "没有匹配这个路径的文件"}
+              {snapshot.entries.length === 0 ? t.repoEmpty : t.noPathMatch}
             </p>
           ) : (
             <ul className="mt-3 max-h-[40dvh] space-y-1 overflow-y-auto rounded-3xl border border-[var(--border)] p-2">
@@ -1822,7 +2241,7 @@ function RepoFilesForm({
           onClick={onClose}
           className="w-full whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--surface-alt)]"
         >
-          关闭
+          {t.close}
         </button>
       </div>
     </Modal>

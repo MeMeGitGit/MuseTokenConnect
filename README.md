@@ -28,6 +28,7 @@ After that, just assign tasks in chat. The agent calls the API directly and sync
 - Official connections shown read-only with an "Official" badge; only successfully connected ones are listed
 - Auto refresh on focus and every 15 seconds, plus manual refresh
 - Black-and-white shadcn style, blurred modal backdrops, concise copy
+- English-first UI with EN / 中文 language switching; the choice is remembered
 
 ## Security
 
