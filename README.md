@@ -1,55 +1,51 @@
 # muse-token-connect
 
-在 Muse 里用 API Token 连接服务，替代 OAuth 全账号授权。只填一次 token，Agent 即可安全执行，token 值 Agent 永远看不到。
+Connect services to Muse with an API token instead of OAuth full-account authorization. Enter the token once; the agent executes safely and never sees the token value.
 
-[English](README.en.md)
+[中文说明](README.zh-CN.md)
 
-![Muse_Token_Connect Space](docs/screenshot.png)
+![Screenshot](docs/screenshot.png)
 
-*截图为顶部区域裁切，连接卡片含个人数据未展示。*
+## Why
 
-## 为什么
+Official Connect uses OAuth / app preset permissions that users cannot configure per service or per repository. Many services offer API tokens (GitHub fine-grained tokens, OpenRouter keys, self-hosted `X-API-Key` backends) with scoped, expiring, revocable permissions. What is missing is a management UI and a reliable flow.
 
-官方 Connect 是 OAuth / App 预设权限，用户无法按服务、按仓库自己配置。很多服务提供 API Token（GitHub Fine-grained token、OpenRouter token、自建后端 X-API-Token），权限可控、可过期、可撤销，缺的只是一个管理界面和一套流程。
+## How it works
 
-## 怎么用
+Three steps, enter the token once:
 
-三步，只填一次 token：
+1. **Register** — create a connection in the Muse_Token_Connect Space: name, service, target, token placement (Bearer / X-API-Key / custom header / query parameter), permission note. No token yet.
+2. **Authenticate** — open the platform auth page from the card and enter the full token. It is stored sealed in the platform credential vault; the Space stores no token.
+3. **Verify** — the agent makes a real test call with the stored token. Success marks the connection verified and writes an execution record; failure records the real error.
 
-1. **登记信息** — 在「Muse_Token_Connect」Space 新建连接：名称、服务、目标地址、token 放置方式（Bearer / X-API-Token / 自定义头 / 查询参数）、权限说明。此步不填 token。
-2. **填写 token 完成认证** — 点卡片认证按钮，跳转平台认证页填完整 token。token 密文存平台安全凭证库，Space 不存 token。
-3. **Agent 验证** — Agent 用已存 token 实测调用目标服务，成功标记「已认证」并写执行记录；失败写明真实错误。
+After that, just assign tasks in chat. The agent calls the API directly and syncs results to the Space.
 
-之后聊天交代任务，Agent 直接用 token API 执行，结果同步 Space 执行记录。
+## Features
 
-## Space 功能
+- Connection list with search and status filters; creation time badge at the title's top right
+- Three-step progress on each card: Register → Authenticate → Agent verify
+- Read-only preview, delete with confirmation and three-place cleanup guidance, execution timeline
+- Official connections shown read-only with an "Official" badge; only successfully connected ones are listed
+- Auto refresh on focus and every 15 seconds, plus manual refresh
+- Black-and-white shadcn style, blurred modal backdrops, concise copy
 
-- 连接列表：搜索、按状态筛选，创建时间标识在标题右上侧
-- 卡片三步进度：登记信息 → 填写 token 完成认证 → Agent 验证
-- 预览（只读）、删除（确认弹窗 + 三处清理提示）、执行记录时间线
-- 自动刷新：切回页面立即刷新，每 15 秒刷新，可手动刷新
-- 黑白 shadcn 风格，弹窗背景模糊，文案精简
+## Security
 
-## 安全
+- Tokens live only in the platform credential vault, injected at call time; neither the agent nor the Space sees the value
+- No token storage, no fingerprint display (the vault returns no fragments)
+- Verified connections are locked read-only; name, permission note, and remark can be updated
+- Replacing a token returns the connection to pending authentication
+- Deleting requires three-place cleanup: Space record, platform settings unlink, and revoking the token at the provider
+- Use least-privilege tokens: scoped, minimal permissions, with expiry
 
-- token 只进平台凭证库，调用时系统注入，Agent 与 Space 都看不到 token 值
-- 不存 token、不展示指纹片段（凭证库不回传片段）
-- 已认证锁定只读（名称、权限说明、备注可更新）；更换 token 回待认证重走流程
-- 删除需三处清理：Space 记录、平台设置解除关联、服务方撤销 token
-- 建议最小权限 token：限定范围、只给所需权限、设过期
+## Verified case
 
-## 已验证
+GitHub (2026-12-25): a fine-grained token scoped to a single private repository, Bearer placement, `api.github.com`. All three steps completed; the agent verified account and repository calls, marked the connection verified, and synced the repository snapshot. The token cannot see other repositories and cannot create new ones.
 
-GitHub（2026-12-25）：Fine-grained token 限定单个私有仓库，Bearer，`api.github.com`。三步跑通，Agent 实测账号与仓库调用成功，标记已认证，仓库快照同步预览。token 看不到其他仓库、无新建仓库权限。
+## Deploy
 
-## 部署
+Full specification, data model, actions, and agent deployment checklist: [PROJECT.md](PROJECT.md). Hand it to your Muse agent to build the same Space. Source is in [`space/`](space/).
 
-仓库含完整源码（`space/`，清理版，无个人数据与种子）与字段级规格。把仓库交给你的 Muse Agent，按 [PROJECT.md](PROJECT.md) 第 8 节部署清单与 8.1 验收清单即可部署同款 Space。注意：`@hatch/space-sdk`、`lucide-react` 为 Muse 平台 `file:` 依赖，Muse 之外无法直接安装，详见 [space/README.md](space/README.md)。
+## Notes
 
-## 说明
-
-轻量模板 + 流程范例，不承诺长期维护，欢迎 fork。MIT 许可证，见 [LICENSE](LICENSE)。
-
-## 官方连接
-
-Space 含「官方连接」只读区：只展示已成功连接的官方连接，带「官方」标识。连接与断开在 Muse 设置操作，状态变化由 Agent 核实后同步。
+A lightweight template and flow reference; no long-term maintenance promised. Forks welcome. MIT License.
