@@ -190,3 +190,12 @@ Space 在 Muse 内运行，`@hatch/space-sdk` 与 `lucide-react` 是平台提供
 - [ ] `updateConnectionStatus invalid` 后同步新链接，再重复标 `invalid` → 新链接不被清掉
 - [ ] 并发 `markExecutable` 与 `markPendingVerification` → 只有一个成功，另一个报并发更新重试
 - [ ] `addExecutionRecord` 指向不存在的连接 → 拒绝；同 `executedAt` 完全相同记录重复上报 → 返回同一 id
+
+**三智能体审核回归 / Audit regression**
+
+- [ ] `markExecutable` 证据端点主机与登记 target 不一致（或只写路径）→ 拒绝；正确主机完整 URL → 通过
+- [ ] 任一文本字段填入 token 形态（如 `ghp_` 前缀、JWT、`api_key=...`）→ 拒绝保存
+- [ ] `reportTokenHealth unknown` → `executable=false` 且重进验证队列；`healthy` 带证据 → 恢复
+- [ ] `updateConnectionStatus pending_delete` → 自动生成 `delete_key_connection` 跟进待办
+- [ ] invalid 状态 `markExecutable` 不带 `confirmInvalidRecovery` → 拒绝；带 `true` 且证据合格 → 通过
+- [ ] 并发重复入队/同步同一仓库快照 → 唯一索引兜底，各只有一行

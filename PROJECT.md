@@ -8,7 +8,7 @@ muse-token-connect：在 Muse 里用 API Token 连接服务，替代 OAuth 全�
 
 - 用户在「Muse_Token_Connect」Space 统一管理所有 token 连接：登记、认证、预览、删除、执行记录
 - 只填一次 token，Agent 即可安全执行；token 值 Agent 与 Space 永远看不到
-- 任意提供 API Token 的服务可加入：GitHub Fine-grained token、OpenRouter token、自建后端 X-API-Token 等
+- 任意提供 API Token 的服务可加入：GitHub Fine-grained token、OpenRouter token、自建后端 X-API-Key 等
 
 ## 2. 核心概念
 
@@ -95,7 +95,7 @@ token 密文存储与调用注入。用户在平台认证页填 token 一次；A
 
 ### 3.4 目标服务
 
-任意 API Token 服务。放置方式四种：Bearer / X-API-Token / 自定义请求头 / 查询参数。token 权限由用户在服务方配置，本项目不放大权限。
+任意 API Token 服务。放置方式四种：Bearer / X-API-Key / 自定义请求头 / 查询参数。token 权限由用户在服务方配置，本项目不放大权限。
 
 ## 4. 状态机与流程逻辑
 
@@ -223,7 +223,7 @@ token 密文存储与调用注入。用户在平台认证页填 token 一次；A
 
 ## 6. 后端 Actions（入参 / 出参规格）
 
-实际发布的 23 个 actions，与 `space/server/src/actions.ts` 一一对应。字符串入参均 `trim` 后校验长度；未标注「必填」的字段有默认值。权限：全部 action 先过所有者校验——页面访客/协作者（非所有者）一律拒绝，所有者本人与 Agent 内部通道（无 viewer）放行。
+实际发布的 24 个 actions，与 `space/server/src/actions.ts` 一一对应。字符串入参均 `trim` 后校验长度；未标注「必填」的字段有默认值。权限：全部 action 先过所有者校验——页面访客/协作者（非所有者）一律拒绝，所有者本人与 Agent 内部通道（无 viewer）放行（信任边界见第 9 节）。所有文本入参经密钥形态扫描，疑似完整 token/密钥一律拒绝保存。
 
 连接对象（`Connection`）出参字段：`id, name, service, target, placement, placementDetail, permissionNote, project, status, note, authLink, executable(boolean), executableAt(ISO|null), healthStatus, lastCheckedAt(ISO|null), pendingVerifySince(ISO|null，验证队列等待起点), createdAt(ISO), updatedAt(ISO)`。不含 token 值或片段。
 
@@ -236,7 +236,8 @@ token 密文存储与调用注入。用户在平台认证页填 token 一次；A
 | `updateRegisteredConnection` | `id, name`(必填,≤80), `permissionNote`(≤500), `note`(≤500) | `{ok}` | 仅 `registered`；只改名称/权限说明/备注；无变化不记记录；改名同步记录与快照 |
 | `deleteConnection` | `id` | `{ok, opId}` | 删连接及其 pending_ops、快照；生成 `delete_key_connection` 待办（payload 含名称/服务/目标/三处清理任务）；记删除 pending 记录 |
 | `setAuthLink` | `id, authLink`(≤2000，默认 `''`) | `{ok}` | 非空时须 https 且域名在白名单（见 6.1）；`pending_delete`、已可执行时拒绝；空字符串清除；设置时记登记 pending 记录 |
-| `markExecutable` | `id, note?`(≤500) | `{ok}` | Agent 实测成功后调用；`pending_delete` 拒绝；置 `registered`+`executable=1`（`executableAt` 保留首次）、清空 `authLink`、健康置 healthy 并关闭验证队列待办；记 verify success 记录 |
+| `markExecutable` | `id, note?`(≤1000), `confirmInvalidRecovery=false` | `{ok}` | Agent 实测成功后调用；note 须含验证证据（完整 URL 端点且主机与登记 target 一致/2xx/JSON/身份核对），缺证据拒绝；验证未通过/token 失效状态须 `confirmInvalidRecovery=true`；`pending_delete` 拒绝；置 `registered`+`executable=1`、清空 `authLink`、健康置 healthy 并关闭验证队列待办；记 verify success 记录 |
+| `markPendingVerification` | `id, tokenStored=true, note?`(≤1000) | `{ok}` | token 已存储但证据不足（后端未开等）降级待验证：暂停可执行、健康 unknown、清认证链接、重进验证队列，不让用户重填；`pending_delete` 拒绝 |
 | `requestKeyReplacement` | `id` | `{ok}` | 仅 `registered`；重置 `pending_registration`、清可执行标记与认证链接、健康置 unknown、重新进入验证队列；记 rotate pending 记录。内部名保留 Key 兼容旧数据，UI 文案为「更换 token」 |
 | `saveRepoSnapshot` | `connectionId, repo`(必填,≤200), `defaultBranch, truncated=false, entries`(≤5000 条 `{path,type,size}`), `note?` | `{ok, snapshotId}` | 仅 `registered` 且可执行；按连接+仓库 upsert（多仓库互不覆盖）；`fileCount` 按 blob 计；刷新健康状态；记 business 记录 |
 | `saveRepoSnapshots` | `connectionId, snapshots`(1–50 份，同上字段) | `{ok, count, snapshotIds}` | 一次同步多个仓库快照，各自 upsert |
@@ -250,8 +251,8 @@ token 密文存储与调用注入。用户在平台认证页填 token 一次；A
 | `listPendingOps` | `{}` | `{ops: Op[]}` | 仅 `pending`，按 id 正序；含验证队列与删除跟进；Op 为 `id,type,connectionId,payload,status,createdAt` |
 | `completeOp` | `opId, result(success\|failed), note?, connectionStatus?` | `{ok}` | 已处理拒绝重复；`connectionStatus=registered` 拒绝（已认证只经 `markExecutable`）；验证待办 success 且未标记可执行时拒绝（走 `markExecutable` 自动关闭）；删除待办成功且未传状态时删连接行；记一条记录 |
 | `addExecutionRecord` | `connectionId`(可空), `connectionName`(必填,≤120), `opType, result, note?, executedAt?`(ISO datetime) | `{id}` | Agent 同步执行结果到时间线 |
-| `reportTokenHealth` | `id, health(healthy\|invalid\|unknown), note?` | `{ok}` | 健康检查同步；invalid 降级暂停可执行+提示更换+重进验证队列；healthy 且此前验证过恢复可执行；记 verify 记录 |
-| `updateConnectionStatus` | `id, status, note?` | `{ok}` | Agent 专用，UI 不暴露；`registered` 拒绝；离开已认证清可执行标记与认证链接；`invalid` 健康置 invalid、其余待验证状态重进验证队列；`invalid` 记 revoke、其余记 registration |
+| `reportTokenHealth` | `id, health(healthy\|invalid\|unknown), note?`(≤1000) | `{ok}` | 健康检查同步；invalid 与 unknown 都降级暂停可执行+重进验证队列；healthy 须带验证证据（同 markExecutable 标准）且此前验证过才恢复可执行；记 verify 记录 |
+| `updateConnectionStatus` | `id, status, note?` | `{ok}` | Agent 专用，UI 不暴露；`registered` 拒绝；离开已认证清可执行标记与认证链接；`invalid` 健康置 invalid、其余待验证状态重进验证队列；`pending_delete` 自动生成删除跟进待办；`invalid` 记 revoke、其余记 registration |
 
 状态机收口：进入「已认证」（`registered` + `executable=1`）只有 `markExecutable` 一条路；`completeOp`、`updateConnectionStatus` 传 `registered` 均被服务端拒绝。
 
@@ -271,11 +272,11 @@ Space 不能写平台凭证库，认证链接由 Agent 生成、经 `setAuthLink
 
 GitHub（2026-12-25）：Fine-grained token 限定单个私有仓库，Bearer，`api.github.com`。登记 → 认证只填一次 → Agent 实测 `GET /user` 与 `GET /repos/{owner}/{repo}` 成功 → 标记已认证，执行记录与仓库快照同步。token 在目标仓库可读写，看不到其他仓库、无新建仓库权限。
 
-待认证占位案例：自建后端 X-API-Token 连接，API 未开放时只登记、不提前调用。
+待认证占位案例：自建后端 X-API-Key 连接，API 未开放时只登记、不提前调用。
 
 ## 8. Agent 部署执行清单
 
-1. 新建 fullstack Space，把仓库 `space/` 源码原样放入（client/server/drizzle/space.json/tsconfig/package.json/bun.lock/bunfig.toml）。平台 `file:` 依赖（`@hatch/space-sdk`、`lucide-react`）由平台提供，见 `space/README.md`；不要在 Muse 之外 `bun install`。
+1. 新建 fullstack Space，把仓库 `space/` 源码原样放入（client/server/drizzle/space.json/tsconfig/package.json/bunfig.toml；`package.json` 中平台 `file:` 依赖为通用占位路径，平台部署时替换并生成 bun.lock）。平台 `file:` 依赖（`@hatch/space-sdk`、`lucide-react`）由平台提供，见 `space/README.md`；不要在 Muse 之外 `bun install`。
 2. 迁移无种子数据，首次打开为空列表属正常；不要造假连接、不要假装已认证。官方连接区只同步真实已连接的官方服务。
 3. 按第 4、6.1 节走三步流程：登记（可先选服务预设）→ Agent 生成认证链接 `setAuthLink` 同步 → 用户填一次 token → Agent 从验证队列实测验证 `markExecutable`。执行用 token API 直连，重要执行写记录，GitHub 类同步仓库快照（多仓库逐个或批量同步），健康检查经 `reportTokenHealth` 同步。测试与 CI 见 `TESTING.md`。
 4. 删除走确认 + 三处清理 + pending_op 回写；更换 token 回待认证重走流程。
@@ -312,7 +313,7 @@ GitHub（2026-12-25）：Fine-grained token 限定单个私有仓库，Bearer，
 - [ ] 快照同步后可预览文件清单；多仓库顶部标签切换、单仓库无切换器；仓库 0 文件时只显示一行「仓库为空」
 - [ ] 新增连接选预设自动填充 target/placement/必需头并展示权限粒度与验证端点建议，改字段后变自定义
 - [ ] 登记后生成验证队列待办，卡片显示「等待 Agent 验证」与等待时长；验证通过自动关闭待办
-- [ ] `reportTokenHealth` invalid 后降级暂停执行并提示更换，healthy 后恢复
+- [ ] `reportTokenHealth` invalid/unknown 后降级暂停执行，healthy（带证据）后恢复；证据端点主机与 target 不一致被拒绝；文本字段填入 token 形态被拒绝
 
 官方连接区：
 
@@ -326,13 +327,24 @@ GitHub（2026-12-25）：Fine-grained token 限定单个私有仓库，Bearer，
 - [ ] 非所有者访客不可见或不可写（服务端所有者校验生效）
 
 
-## 9. 安全红线
+## 9. 安全红线与信任边界
 
 - token 不进 Space 数据库、代码、文件、聊天、日志；不展示指纹
+- 所有文本入参经密钥形态扫描（已知 token 前缀、JWT、私钥头、
+  Bearer 长串、key/token/secret/password 赋值、超长混合串），
+  疑似完整 token 一律拒绝保存
 - 不自建 token 存储
 - 不用浏览器登录代替 token API；不弹 OAuth Connect 替代 token 流程
 - 验证失败如实报告；删除不声称已撤销服务方 token
-- 认证链接只接受平台域名白名单
+- 认证链接只接受平台域名白名单（https）
+- **viewer 缺席的信任边界**：页面调用带已验证 viewer 时，非所有者
+  （协作者/访客）一律拒绝；无 viewer 的调用被视为所有者本人
+  Muse 的 Agent 通道（聊天/任务回调）并放行。Space 本身不是
+  多租户鉴权边界——能以无 viewer 方式调用 actions 的通道等同
+  所有者权限，不要把该通道分享给不受信任的人；协作者只给查看
+  权限，不要指望 Space 内部再做细粒度隔离
+- 验证证据校验格式与端点主机/target 一致性，实测本身由 Agent
+  执行，证据真实性靠 Agent 按标准执行并留痕
 
 ## 10. 开源说明
 
@@ -366,10 +378,10 @@ muse-token-connect/
     ├── README.md        源码说明：平台依赖与部署方式
     ├── package.json     name muse-token-connect / version 1.0.0 / license MIT
     ├── space.json       Space 元数据（slug 为通用名，部署时平台可分配自己的）
-    ├── bun.lock / bunfig.toml / tsconfig.base.json
+    ├── bunfig.toml / tsconfig.base.json
     ├── client/          React 客户端（index.html、build.mjs、tsconfig、src/）
-    ├── server/          actions.ts（20 个 actions）+ schema.ts（5 张表）
-    └── drizzle/         0001–0007 迁移 + meta/_journal.json（无种子数据）
+    ├── server/          actions.ts（24 个 actions）+ schema.ts（5 张表）
+    └── drizzle/         0001–0010 迁移 + meta/_journal.json（无种子数据）
 ```
 
 说明：`space/` 为完整源码，连接数据只存在运行数据库中，不进仓库。`@hatch/space-sdk`、`lucide-react` 为平台 `file:` 依赖，Muse 之外无法直接安装，部署方式见 `space/README.md` 与第 8 节。仓库不含 token 值、指纹片段或认证链接。

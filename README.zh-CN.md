@@ -10,13 +10,13 @@
 
 ## 为什么
 
-官方 Connect 是 OAuth / App 预设权限，用户无法按服务、按仓库自己配置。很多服务提供 API Token（GitHub Fine-grained token、OpenRouter token、自建后端 X-API-Token），权限可控、可过期、可撤销，缺的只是一个管理界面和一套流程。
+官方 Connect 是 OAuth / App 预设权限，用户无法按服务、按仓库自己配置。很多服务提供 API Token（GitHub Fine-grained token、OpenRouter token、自建后端 X-API-Key），权限可控、可过期、可撤销，缺的只是一个管理界面和一套流程。
 
 ## 怎么用
 
 三步，只填一次 token：
 
-1. **登记信息** — 在「Muse_Token_Connect」Space 新建连接：名称、服务、目标地址、token 放置方式（Bearer / X-API-Token / 自定义头 / 查询参数）、权限说明。此步不填 token。
+1. **登记信息** — 在「Muse_Token_Connect」Space 新建连接：名称、服务、目标地址、token 放置方式（Bearer / X-API-Key / 自定义头 / 查询参数）、权限说明。此步不填 token。
 2. **填写 token 完成认证** — 点卡片认证按钮，跳转平台认证页填完整 token。token 密文存平台安全凭证库，Space 不存 token。
 3. **Agent 验证** — Agent 用已存 token 实测调用目标服务，成功标记「已认证」并写执行记录；失败写明真实错误。
 
@@ -24,7 +24,7 @@
 端点（非网站首页）、响应为 JSON（首页 200 不算成功）、身份/权限与
 登记一致，且证据写进记录说明，缺证据拒绝标记。证据不足降级
 「已存储 · 待验证」，不让用户重填。流程图见英文 README，细则见
-`space/PROJECT.md`。所有同步/标记/上报幂等，重复操作不产生重复
+`PROJECT.md`。所有同步/标记/上报幂等，重复操作不产生重复
 记录或待办。
 
 之后聊天交代任务，Agent 直接用 token API 执行，结果同步 Space 执行记录。

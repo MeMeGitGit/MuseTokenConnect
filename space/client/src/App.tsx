@@ -161,7 +161,7 @@ const en = {
   healthUnknownValue: "Unknown",
   lastCheckedLabel: "Last checked",
   waitingVerifyLabel: "Verification queue",
-  verifiedByMm: (time: string) => `Verified by Agent${time ? ` (${time})` : ""}`,
+  verifiedByAgent: (time: string) => `Verified by Agent${time ? ` (${time})` : ""}`,
   preview: "Preview",
   viewRepoFiles: "Repo files",
   editDetails: "Edit",
@@ -351,7 +351,7 @@ const zh: typeof en = {
   healthUnknownValue: "未知",
   lastCheckedLabel: "上次检查",
   waitingVerifyLabel: "验证队列",
-  verifiedByMm: (time) => `Agent 验证通过${time ? `（${time}）` : ""}`,
+  verifiedByAgent: (time) => `Agent 验证通过${time ? `（${time}）` : ""}`,
   preview: "预览",
   viewRepoFiles: "查看仓库文件",
   editDetails: "编辑信息",
@@ -490,9 +490,13 @@ const SERVER_ERROR_EN: Record<string, string> = {
     "Verified status can only be entered via markExecutable, after a live test with evidence in the note",
   "验证成功请经 markExecutable 标记可执行（note 须含验证证据，会自动关闭验证队列待办），不要直接关闭待办":
     "Mark verification success via markExecutable (evidence required); do not close the queue item directly",
-  "连接日期格式应为 YYYY-Agent-DD": "Connected date must be YYYY-Agent-DD",
+  "连接日期格式应为 YYYY-MM-DD": "Connected date must be YYYY-MM-DD",
   "这条连接的状态刚被并发更新，请重新读取后再重试":
     "This connection was just updated concurrently — reload and try again",
+  "检测到疑似 token/密钥内容，已拒绝保存；Space 只存元数据，请勿把完整 token 填进任何字段":
+    "That looks like a token/secret and was not saved — this Space stores metadata only; never paste a full token into any field",
+  "这条连接处于验证未通过/token 失效状态，标记已认证前须确认已更换 token 并重新实测：请传 confirmInvalidRecovery: true":
+    "This connection failed verification / its token is invalid — confirm the token was replaced and re-tested (confirmInvalidRecovery: true) before marking it verified",
 };
 const SERVER_ERROR_EN_PREFIX: Array<[string, string]> = [
   [
@@ -1351,7 +1355,7 @@ export function App() {
                     {c.executable && (
                       <p className="flex items-center gap-1.5 text-sm leading-relaxed text-[var(--dim)]">
                         <Zap size={14} className="shrink-0" />
-                        {t.verifiedByMm(c.executableAt ? formatTime(c.executableAt, lang) : "")}
+                        {t.verifiedByAgent(c.executableAt ? formatTime(c.executableAt, lang) : "")}
                       </p>
                     )}
                     {c.healthStatus === "invalid" ? (

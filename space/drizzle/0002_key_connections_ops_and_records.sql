@@ -37,6 +37,3 @@ CREATE TABLE execution_records (
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
-
--- Open-source copy: no seed rows. First launch starts with an empty list;
--- register your own connections in the UI.

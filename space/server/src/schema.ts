@@ -1,4 +1,5 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
 
 // Token 连接的元数据。绝不保存完整 token 值或其片段。
 export const connections = sqliteTable("connections", {
@@ -67,7 +68,12 @@ export const pendingOps = sqliteTable("pending_ops", {
     .notNull()
     .$defaultFn(() => new Date()),
   completedAt: integer("completed_at", { mode: "timestamp_ms" }),
-});
+}, (table) => [
+  // 幂等兜底：同一连接同类待办同时只能有一条 pending（并发入队不重复）。
+  uniqueIndex("pending_ops_pending_unique")
+    .on(table.type, table.connectionId)
+    .where(sql`${table.status} = 'pending' AND ${table.connectionId} IS NOT NULL`),
+]);
 
 // token 的执行记录时间线，由页面操作自动记、或 Agent 同步进来。
 export const executionRecords = sqliteTable("execution_records", {
@@ -91,7 +97,7 @@ export const officialConnections = sqliteTable("official_connections", {
   name: text("name").notNull().unique(),
   account: text("account").notNull().default(""),
   description: text("description").notNull().default(""),
-  // 开通/连接日期，YYYY-Agent-DD；未知则为空，不编造具体时间。
+  // 开通/连接日期，YYYY-MM-DD；未知则为空，不编造具体时间。
   connectedDate: text("connected_date").notNull().default(""),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -116,4 +122,10 @@ export const repoSnapshots = sqliteTable("repo_snapshots", {
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
-});
+}, (table) => [
+  // 幂等兜底：同一连接同一仓库只保留一份快照（upsert 冲突目标）。
+  uniqueIndex("repo_snapshots_connection_repo_unique").on(
+    table.connectionId,
+    table.repo,
+  ),
+]);

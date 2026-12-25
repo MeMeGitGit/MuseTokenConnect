@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Muse_Token_Connect Space source: manage API token connections in Muse (metadata only, token values stay in the platform credential vault).",
   "license": "MIT",
-  "_comment": "Platform dependencies: @hatch/space-sdk and lucide-react use file: paths provided by the Muse platform when this Space is built inside Muse; they are not installable from npm outside Muse. Deploy by handing space/ to your Muse agent (see ../PROJECT.md section 8); the platform supplies these packages and regenerates bun.lock. All other dependencies are pinned npm versions.",
+  "_comment": "Platform dependencies: @hatch/space-sdk and lucide-react are file: packages supplied by the Muse platform when this Space is built inside Muse; the paths here are generic placeholders (./platform/*.tgz) that the platform replaces with its own locations. They are not installable from npm outside Muse. Deploy by handing space/ to your Muse agent (see ../PROJECT.md section 8); the platform supplies these packages and generates bun.lock. All other dependencies are pinned npm versions.",
   "type": "module",
   "packageManager": "bun@1.3.10",
   "scripts": {
@@ -13,10 +13,10 @@
     "typecheck": "bun x tsc --noEmit -p client/tsconfig.json && bun x tsc --noEmit -p server/tsconfig.json"
   },
   "dependencies": {
-    "@hatch/space-sdk": "file:/opt/hatch/skills/spaces/ts-runtime/dist/space-sdk.tgz",
+    "@hatch/space-sdk": "file:./platform/space-sdk.tgz",
     "@tanstack/react-query": "5.100.10",
     "drizzle-orm": "0.45.2",
-    "lucide-react": "file:/home/hatch/workspace/space-deps/key-auth-guan-li/dbcbef5279ca43f741c22090b70270ed06ae62713bc9dd82ca9e2d4d3269be0957e043296df95c74182b813a17da3ef507762fba02bf347dc119493e13fa7f17.tgz",
+    "lucide-react": "file:./platform/lucide-react.tgz",
     "react": "19.2.5",
     "react-dom": "19.2.5",
     "zod": "4.4.3"

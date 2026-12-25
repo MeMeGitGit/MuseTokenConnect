@@ -64,6 +64,13 @@
       "when": 1798211644432,
       "tag": "0009_add_token_stored_flag",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798219734256,
+      "tag": "0010_add_unique_indexes_idempotency",
+      "breakpoints": true
     }
   ]
 }

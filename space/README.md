@@ -8,9 +8,11 @@ connections to get started.
 
 `@hatch/space-sdk` and `lucide-react` are `file:` dependencies in
 `package.json`, supplied by the Muse platform when building the Space.
-They cannot be installed from npm outside Muse. All other dependencies
-are pinned npm versions. `bun.lock` is a reference snapshot; the platform
-regenerates it on install.
+The paths in this package are generic placeholders (`./platform/*.tgz`)
+that the platform replaces with its own locations; no machine-specific
+paths are shipped. They cannot be installed from npm outside Muse.
+All other dependencies are pinned npm versions. No `bun.lock` is
+shipped; the platform generates it on install.
 
 ## Deploy
 
@@ -28,10 +30,14 @@ metadata and execution records. See `../PROJECT.md` §2 and §9.
 ## Verification standard and idempotency
 
 Marking a connection "verified" requires all three checks to pass and
-the `note` to carry evidence (verification endpoint is not the homepage,
-JSON response, identity/permissions match the registration); missing
+the `note` to carry evidence (full-URL verification endpoint whose host
+matches the registered target, not the homepage; JSON response;
+identity/permissions match the registration); missing or mismatched
 evidence is rejected server-side. Insufficient evidence downgrades to
 "stored, pending verification" without asking the user to re-enter the
-token. All sync/mark/report actions are idempotent, and concurrent
-state changes are guarded by optimistic locking. See `../PROJECT.md`
-for the verification standard and idempotency rules.
+token. All text inputs are scanned for secret shapes and rejected on a
+hit. All sync/mark/report actions are idempotent (unique indexes back
+the queue and snapshots), every connection write is guarded by
+optimistic locking, and multi-step writes are ordered to be safely
+retryable. See `../PROJECT.md` for the verification standard,
+idempotency rules, and the viewer-absent trust boundary.

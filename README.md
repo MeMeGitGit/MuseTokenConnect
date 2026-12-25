@@ -40,7 +40,7 @@ flowchart LR
 (3) identity/permissions matching the registration — with all evidence
 written into the note, or the mark is rejected. Insufficient evidence
 downgrades to "Stored · awaiting verification"; the user is never asked to
-re-enter the token. See `space/PROJECT.md`.
+re-enter the token. See `PROJECT.md`.
 
 After that, just assign tasks in chat. The agent calls the API directly and syncs results to the Space.
 
