@@ -68,7 +68,7 @@ const en = {
   languageAria: "Language",
   heroTitle: "Token Access Manager",
   heroSubtitle:
-    "Register the details → enter your token once to authenticate → MM verifies it and can run it directly. Your token is stored encrypted in the platform vault and never passes through this Space.",
+    "Register the details → enter your token once to authenticate → Agent verifies it and can run it directly. Your token is stored encrypted in the platform vault and never passes through this Space.",
   connectionsCount: (n: number) => `${n} connections`,
   verifiedCount: (n: number) => `${n} verified`,
   pendingCount: (n: number) => `${n} pending auth`,
@@ -81,16 +81,16 @@ const en = {
   refreshFailed: (msg: string) => `Refresh failed: ${msg}`,
   retry: "Please try again",
   createSuccess:
-    "Registered. Once MM syncs the auth link, tap “Authenticate” and enter it once.",
+    "Registered. Once Agent syncs the auth link, tap “Authenticate” and enter it once.",
   createFailed: (msg: string) => `Registration failed: ${msg}`,
   saved: "Saved",
   saveFailed: (msg: string) => `Save failed: ${msg}`,
-  replaceStarted: "Replacement started. Enter the new token once MM syncs the new link.",
+  replaceStarted: "Replacement started. Enter the new token once Agent syncs the new link.",
   replaceFailed: (msg: string) => `Could not start replacement: ${msg}`,
   updated: "Updated",
   updateFailed: (msg: string) => `Update failed: ${msg}`,
   deletedNotice:
-    "Record deleted. MM will follow up on all three removals — please unlink it in Muse settings and revoke the token with the provider.",
+    "Record deleted. Agent will follow up on all three removals — please unlink it in Muse settings and revoke the token with the provider.",
   deleteFailed: (msg: string) => `Delete failed: ${msg}`,
   closeNotice: "Dismiss notification",
   tabConnections: "Connections",
@@ -115,14 +115,14 @@ const en = {
   statusPendingDelete: "Pending delete",
   statusInvalid: "Failed · re-authenticate",
   statusAwaitingToken: "Awaiting token",
-  statusAwaitingLink: "Awaiting MM auth link",
+  statusAwaitingLink: "Awaiting Agent auth link",
   statusStoredAwaitingVerify: "Stored · awaiting verification",
   stepsAria: "Connection progress",
   stepRegister: "Register",
   stepEnterToken: "Authenticate",
-  stepVerify: "MM verifies",
+  stepVerify: "Agent verifies",
   enterToken: "Authenticate",
-  enterTokenWaitingAria: "Authenticate (waiting for MM to sync the link)",
+  enterTokenWaitingAria: "Authenticate (waiting for Agent to sync the link)",
   official: "Official",
   connected: "Connected",
   connectedDateTitle: (date: string) => `Connected on ${date}`,
@@ -145,8 +145,8 @@ const en = {
   targetLabel: "Target",
   permissionLabel: "Permissions",
   noteLabel: "Notes",
-  hintAfterEnter: "Tell MM once you have entered it — after verification it can run directly.",
-  waitingVerify: (duration: string) => `Waiting for MM verification · waiting ${duration}`,
+  hintAfterEnter: "Tell Agent once you have entered it — after verification it can run directly.",
+  waitingVerify: (duration: string) => `Waiting for Agent verification · waiting ${duration}`,
   durationJustNow: "just now",
   durationMinutes: (n: number) => `${n} min`,
   durationHours: (h: number, m: number) => (m ? `${h}h ${m}m` : `${h}h`),
@@ -161,7 +161,7 @@ const en = {
   healthUnknownValue: "Unknown",
   lastCheckedLabel: "Last checked",
   waitingVerifyLabel: "Verification queue",
-  verifiedByMm: (time: string) => `Verified by MM${time ? ` (${time})` : ""}`,
+  verifiedByMm: (time: string) => `Verified by Agent${time ? ` (${time})` : ""}`,
   preview: "Preview",
   viewRepoFiles: "Repo files",
   editDetails: "Edit",
@@ -174,13 +174,13 @@ const en = {
   emptyRecords: "No execution records yet",
   replaceTitle: (name: string) => `Replace token · ${name}`,
   replaceBody:
-    "This resets the connection to pending: MM syncs a new link and you enter the new token once to re-authenticate. Execution pauses in the meantime.",
+    "This resets the connection to pending: Agent syncs a new link and you enter the new token once to re-authenticate. Execution pauses in the meantime.",
   cancel: "Cancel",
   confirmReplace: "Replace",
   processing: "Processing…",
   deleteTitle: "Delete this connection?",
   deleteBody: (name: string) =>
-    `Delete the Space record for “${name}” and queue a follow-up task for MM.`,
+    `Delete the Space record for “${name}” and queue a follow-up task for Agent.`,
   deleteCleanTitle: "To fully disable it, clear all three:",
   deleteStep1: "Space record (this step);",
   deleteStep2: "Muse settings: unlink the custom connector;",
@@ -195,7 +195,7 @@ const en = {
   presetVerifyLabel: "Suggested verification",
   createTitle: "Add token connection",
   createIntro:
-    "Details only — no token here. After registering, MM syncs an auth link and you enter the token once to authenticate.",
+    "Details only — no token here. After registering, Agent syncs an auth link and you enter the token once to authenticate.",
   nameLabel: "Name",
   serviceLabel: "Service",
   targetFieldLabel: "Target address",
@@ -223,10 +223,10 @@ const en = {
   saveUpdate: "Save",
   viewTitle: (name: string) => `Preview · ${name}`,
   viewHintEnter:
-    "Tap “Authenticate” on the card, enter your token once, then tell MM to verify.",
-  viewHintWaiting: "Waiting for MM to sync the auth link.",
+    "Tap “Authenticate” on the card, enter your token once, then tell Agent to verify.",
+  viewHintWaiting: "Waiting for Agent to sync the auth link.",
   viewHintStoredVerify:
-    "Token stored. MM verifies it against the service endpoint before marking it verified — no need to enter it again.",
+    "Token stored. Agent verifies it against the service endpoint before marking it verified — no need to enter it again.",
   lockedVerified:
     "Verified and locked: name, permissions, and notes can be updated; everything else is read-only. Use “Replace” on the card to swap the token.",
   lockedUnverified:
@@ -238,7 +238,7 @@ const en = {
   recordsForConnection: "Execution log for this connection",
   snapshotTitle: "Repo snapshots",
   loadingSnapshot: "Loading file list snapshots…",
-  noSnapshotHint: "No snapshot yet — ask MM to read it.",
+  noSnapshotHint: "No snapshot yet — ask Agent to read it.",
   defaultBranch: (branch: string) => `default branch ${branch}`,
   fileCount: (n: number) => `${n} files`,
   truncated: " (truncated)",
@@ -246,10 +246,10 @@ const en = {
   repoSwitcherAria: "Switch repository",
   repoFilesTitle: (name: string) => `Repo files · ${name}`,
   repoFilesIntro:
-    "MM reads repositories with the stored token and syncs each snapshot here. Ask MM for the latest list.",
+    "Agent reads repositories with the stored token and syncs each snapshot here. Ask Agent for the latest list.",
   noSnapshotTitle: "No file list snapshot yet",
   noSnapshotBody: (slug: string) =>
-    slug ? `Ask MM to read ${slug}.` : "Ask MM to read a repository with this token.",
+    slug ? `Ask Agent to read ${slug}.` : "Ask Agent to read a repository with this token.",
   searchPathAria: "Search file paths",
   searchPathPlaceholder: "Search file paths…",
   clearPathSearch: "Clear path search",
@@ -260,7 +260,7 @@ const zh: typeof en = {
   languageAria: "语言",
   heroTitle: "Token 权限管理",
   heroSubtitle:
-    "登记信息 → 填一次 token 完成认证 → MM 验证后可直接执行。token 密文存平台安全凭证库，不经过 Space",
+    "登记信息 → 填一次 token 完成认证 → Agent 验证后可直接执行。token 密文存平台安全凭证库，不经过 Space",
   connectionsCount: (n) => `${n} 条连接`,
   verifiedCount: (n) => `${n} 条已认证`,
   pendingCount: (n) => `${n} 条待认证`,
@@ -272,15 +272,15 @@ const zh: typeof en = {
   refreshed: "已刷新",
   refreshFailed: (msg) => `刷新失败：${msg}`,
   retry: "请重试",
-  createSuccess: "已登记。等 MM 同步认证链接后，点「填写 token 完成认证」填一次即可",
+  createSuccess: "已登记。等 Agent 同步认证链接后，点「填写 token 完成认证」填一次即可",
   createFailed: (msg) => `登记失败：${msg}`,
   saved: "已保存",
   saveFailed: (msg) => `保存失败：${msg}`,
-  replaceStarted: "已发起更换，等 MM 同步新链接后填一次新 token",
+  replaceStarted: "已发起更换，等 Agent 同步新链接后填一次新 token",
   replaceFailed: (msg) => `发起更换失败：${msg}`,
   updated: "已更新",
   updateFailed: (msg) => `更新失败：${msg}`,
-  deletedNotice: "记录已删除，待 MM 跟进三处解除；请去 Muse 设置解除关联、去服务方撤销 token",
+  deletedNotice: "记录已删除，待 Agent 跟进三处解除；请去 Muse 设置解除关联、去服务方撤销 token",
   deleteFailed: (msg) => `删除失败：${msg}`,
   closeNotice: "关闭提示",
   tabConnections: "连接列表",
@@ -305,14 +305,14 @@ const zh: typeof en = {
   statusPendingDelete: "待删除",
   statusInvalid: "验证未通过 · 待重新认证",
   statusAwaitingToken: "待填写 token 完成认证",
-  statusAwaitingLink: "待 MM 同步认证链接",
+  statusAwaitingLink: "待 Agent 同步认证链接",
   statusStoredAwaitingVerify: "已存储 · 待验证",
   stepsAria: "对接进度",
   stepRegister: "登记信息",
   stepEnterToken: "填写 token 完成认证",
-  stepVerify: "MM 验证",
+  stepVerify: "Agent 验证",
   enterToken: "填写 token 完成认证",
-  enterTokenWaitingAria: "填写 token 完成认证（等待 MM 同步链接）",
+  enterTokenWaitingAria: "填写 token 完成认证（等待 Agent 同步链接）",
   official: "官方",
   connected: "已连接",
   connectedDateTitle: (date) => `连接日期 ${date}`,
@@ -335,8 +335,8 @@ const zh: typeof en = {
   targetLabel: "目标地址",
   permissionLabel: "权限说明",
   noteLabel: "备注",
-  hintAfterEnter: "填完告诉 MM，MM 验证通过后即可执行",
-  waitingVerify: (duration) => `等待 MM 验证 · 已等待 ${duration}`,
+  hintAfterEnter: "填完告诉 Agent，Agent 验证通过后即可执行",
+  waitingVerify: (duration) => `等待 Agent 验证 · 已等待 ${duration}`,
   durationJustNow: "刚刚",
   durationMinutes: (n) => `${n} 分钟`,
   durationHours: (h, m) => (m ? `${h} 小时 ${m} 分钟` : `${h} 小时`),
@@ -351,7 +351,7 @@ const zh: typeof en = {
   healthUnknownValue: "未知",
   lastCheckedLabel: "上次检查",
   waitingVerifyLabel: "验证队列",
-  verifiedByMm: (time) => `MM 验证通过${time ? `（${time}）` : ""}`,
+  verifiedByMm: (time) => `Agent 验证通过${time ? `（${time}）` : ""}`,
   preview: "预览",
   viewRepoFiles: "查看仓库文件",
   editDetails: "编辑信息",
@@ -363,12 +363,12 @@ const zh: typeof en = {
   loadingRecords: "正在加载执行记录…",
   emptyRecords: "还没有执行记录",
   replaceTitle: (name) => `更换 token · ${name}`,
-  replaceBody: "确认后回到待认证：MM 同步新链接，你填一次新 token 重新认证；期间暂停执行",
+  replaceBody: "确认后回到待认证：Agent 同步新链接，你填一次新 token 重新认证；期间暂停执行",
   cancel: "取消",
   confirmReplace: "确认更换",
   processing: "处理中…",
   deleteTitle: "删除这条连接？",
-  deleteBody: (name) => `删除「${name}」的 Space 记录，并生成待 MM 执行操作跟进`,
+  deleteBody: (name) => `删除「${name}」的 Space 记录，并生成待 Agent 执行操作跟进`,
   deleteCleanTitle: "彻底失效要三处都清干净：",
   deleteStep1: "Space 记录（这一步）；",
   deleteStep2: "Muse 设置：解除自定义连接器关联；",
@@ -382,7 +382,7 @@ const zh: typeof en = {
   presetPermissionLabel: "权限粒度",
   presetVerifyLabel: "验证端点建议",
   createTitle: "新增 token 连接",
-  createIntro: "只填信息，不填 token。登记后 MM 同步认证链接，你填一次 token 完成认证",
+  createIntro: "只填信息，不填 token。登记后 Agent 同步认证链接，你填一次 token 完成认证",
   nameLabel: "名称",
   serviceLabel: "服务",
   targetFieldLabel: "目标地址",
@@ -408,9 +408,9 @@ const zh: typeof en = {
   updateIntro: "可更新名称、权限说明、备注，其余信息锁定只读；更新会记一条执行记录",
   saveUpdate: "保存更新",
   viewTitle: (name) => `预览 · ${name}`,
-  viewHintEnter: "点卡片上的「填写 token 完成认证」填一次 token，填完告诉 MM 验证",
-  viewHintWaiting: "等待 MM 同步认证链接",
-  viewHintStoredVerify: "token 已存储，等待 MM 按验证标准实测通过后标记已认证，无需重新填写。",
+  viewHintEnter: "点卡片上的「填写 token 完成认证」填一次 token，填完告诉 Agent 验证",
+  viewHintWaiting: "等待 Agent 同步认证链接",
+  viewHintStoredVerify: "token 已存储，等待 Agent 按验证标准实测通过后标记已认证，无需重新填写。",
   lockedVerified: "已认证锁定：名称、权限说明、备注可更新，其余只读。更换 token 走卡片上的「更换 token」",
   lockedUnverified: "已认证锁定：名称、权限说明、备注可更新，其余只读",
   statusLabel: "状态",
@@ -420,16 +420,16 @@ const zh: typeof en = {
   recordsForConnection: "这条连接的执行记录",
   snapshotTitle: "仓库清单快照",
   loadingSnapshot: "正在加载清单快照…",
-  noSnapshotHint: "还没有快照，告诉 MM 读取即可",
+  noSnapshotHint: "还没有快照，告诉 Agent 读取即可",
   defaultBranch: (branch) => `默认分支 ${branch}`,
   fileCount: (n) => `${n} 个文件`,
   truncated: "（已截断）",
   repoEmpty: "仓库为空",
   repoSwitcherAria: "切换仓库",
   repoFilesTitle: (name) => `查看仓库文件 · ${name}`,
-  repoFilesIntro: "MM 用已存 token 读取仓库，每个仓库的快照独立同步到这里。需要最新清单告诉 MM",
+  repoFilesIntro: "Agent 用已存 token 读取仓库，每个仓库的快照独立同步到这里。需要最新清单告诉 Agent",
   noSnapshotTitle: "还没有清单快照",
-  noSnapshotBody: (slug) => (slug ? `告诉 MM 读取 ${slug} 即可` : "告诉 MM 用这个 token 读取仓库即可"),
+  noSnapshotBody: (slug) => (slug ? `告诉 Agent 读取 ${slug} 即可` : "告诉 Agent 用这个 token 读取仓库即可"),
   searchPathAria: "搜索文件路径",
   searchPathPlaceholder: "搜索文件路径…",
   clearPathSearch: "清空路径搜索",
@@ -449,7 +449,7 @@ function useLang() {
 
 /** 服务端错误文案英译（英文界面下不露出中文报错）；未收录的原样返回。 */
 const SERVER_ERROR_EN: Record<string, string> = {
-  "这个操作只能由 Space 本人或 MM 执行": "Only the Space owner or MM can do this",
+  "这个操作只能由 Space 本人或 Agent 执行": "Only the Space owner or Agent can do this",
   "请填写名称": "Please enter a name",
   "请填写服务": "Please enter a service",
   "请填写目标地址": "Please enter a target address",
@@ -486,11 +486,11 @@ const SERVER_ERROR_EN: Record<string, string> = {
     "This connection is not verified yet; finish authentication and markExecutable first",
   "这条待执行操作不存在": "This pending operation no longer exists",
   "这条操作已处理过，不重复执行": "This operation was already handled and will not run again",
-  "已认证状态只能经 markExecutable 进入（MM 按验证成功标准实测通过并在 note 写明验证证据后标记）":
+  "已认证状态只能经 markExecutable 进入（Agent 按验证成功标准实测通过并在 note 写明验证证据后标记）":
     "Verified status can only be entered via markExecutable, after a live test with evidence in the note",
   "验证成功请经 markExecutable 标记可执行（note 须含验证证据，会自动关闭验证队列待办），不要直接关闭待办":
     "Mark verification success via markExecutable (evidence required); do not close the queue item directly",
-  "连接日期格式应为 YYYY-MM-DD": "Connected date must be YYYY-MM-DD",
+  "连接日期格式应为 YYYY-Agent-DD": "Connected date must be YYYY-Agent-DD",
   "这条连接的状态刚被并发更新，请重新读取后再重试":
     "This connection was just updated concurrently — reload and try again",
 };
@@ -545,8 +545,8 @@ function statusStyleOf(c: Connection): string {
 }
 
 /**
- * 三步进度（只填一次 token）：登记信息 → 填写 token 完成认证 → MM 验证。
- * 记录存在即第 1 步完成；未可执行时第 2 步为当前步；MM 实测通过后三步全完成。
+ * 三步进度（只填一次 token）：登记信息 → 填写 token 完成认证 → Agent 验证。
+ * 记录存在即第 1 步完成；未可执行时第 2 步为当前步；Agent 实测通过后三步全完成。
  */
 function ConnectionSteps({ connection }: { connection: Connection }) {
   const { t } = useLang();
@@ -587,9 +587,9 @@ function ConnectionSteps({ connection }: { connection: Connection }) {
 }
 
 /**
- * 「填写 token 完成认证」主按钮：打开 MM 同步进 Space 的平台认证链接（新窗口），
+ * 「填写 token 完成认证」主按钮：打开 Agent 同步进 Space 的平台认证链接（新窗口），
  * 用户只在这里填一次 token，密文直接进平台安全凭证库，不经过 Space。
- * 无链接时禁用并提示等待 MM 同步，绝不让用户面对无下一步的状态。
+ * 无链接时禁用并提示等待 Agent 同步，绝不让用户面对无下一步的状态。
  */
 function AuthKeyButton({ connection }: { connection: Connection }) {
   const { t } = useLang();
@@ -765,7 +765,7 @@ function repoSlugOf(connection: Connection): string {
 function canViewRepoFiles(connection: Connection): boolean {
   const isGitHub =
     /github/i.test(connection.service) || /github\.com/i.test(connection.target);
-  // 只有「已认证」后才出现执行入口：MM 用已存 token 直接执行，
+  // 只有「已认证」后才出现执行入口：Agent 用已存 token 直接执行，
   // 清单快照同步回 Space 在这里看，用户不用再填 token。
   // 一个 token 可覆盖多个仓库：展示哪些仓库由已同步的快照决定，
   // 同步了几个展示几个，不写死仓库数量或名称。
@@ -843,7 +843,7 @@ export function App() {
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<Connection | null>(null);
   const [viewing, setViewing] = useState<Connection | null>(null);
-  // 更换 token：确认后重置为待认证，MM 同步新链接，用户在平台页填一次新 token。
+  // 更换 token：确认后重置为待认证，Agent 同步新链接，用户在平台页填一次新 token。
   const [replacing, setReplacing] = useState<Connection | null>(null);
   // 更新：已认证连接可更新名称/权限说明/备注，其余元数据锁定只读。
   const [updating, setUpdating] = useState<Connection | null>(null);
@@ -931,7 +931,7 @@ export function App() {
     };
   }, [modalOpen, queryClient]);
 
-  // 登记信息（不填 token）：成功关弹窗，提示等待 MM 同步认证链接。
+  // 登记信息（不填 token）：成功关弹窗，提示等待 Agent 同步认证链接。
   const createMutation = useMutation({
     mutationFn: (args: Parameters<typeof api.createConnection>[0]) => api.createConnection(args),
     onSuccess: () => {
@@ -954,7 +954,7 @@ export function App() {
       setNotice({ kind: "err", text: t.saveFailed(translateServerError(e.message, lang)) }),
   });
 
-  // 更换 token：重置为待认证，等待 MM 同步新认证链接。
+  // 更换 token：重置为待认证，等待 Agent 同步新认证链接。
   const replaceMutation = useMutation({
     mutationFn: (id: number) => api.requestKeyReplacement({ id }),
     onSuccess: () => {
@@ -2605,8 +2605,8 @@ function RepoSnapshotsView({
 }
 
 /**
- * 「查看仓库文件」：连接已「已认证」，这里只展示 MM 执行后同步回来的
- * 清单快照，不再要求用户填 token（MM 用已存 token 直接调用 GitHub API）。
+ * 「查看仓库文件」：连接已「已认证」，这里只展示 Agent 执行后同步回来的
+ * 清单快照，不再要求用户填 token（Agent 用已存 token 直接调用 GitHub API）。
  * 一个 token 覆盖多个仓库时顶部标签切换，每个仓库一份独立快照。
  */
 function RepoFilesForm({

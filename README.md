@@ -54,7 +54,7 @@ After that, just assign tasks in chat. The agent calls the API directly and sync
 - Black-and-white shadcn style, blurred modal backdrops, concise copy
 - English-first UI with EN / 中文 language switching; the choice is remembered
 - Multi-repo snapshots: one token covering several repositories gets an independent file-list snapshot per repo, with a tab switcher in the Repo files dialog (no switcher when only one repo is synced)
-- Automatic verification queue: pending connections show "Waiting for MM verification" with waiting time; verification closes the queue item automatically
+- Automatic verification queue: pending connections show "Waiting for Agent verification" with waiting time; verification closes the queue item automatically
 - Token health check: healthy/invalid/unknown with last-checked time; an invalid token is downgraded (execution paused) with a replace prompt
 - Service presets when adding a connection (GitHub / OpenRouter / Notion / Stripe / self-hosted X-API-Key / custom) with per-platform required headers, permission-granularity hints, and suggested verification endpoints
 - Idempotent syncs: repeated registration, link/snapshot/official syncs, marks, and reports never create duplicate records or queue items; concurrent state changes are guarded by optimistic locking

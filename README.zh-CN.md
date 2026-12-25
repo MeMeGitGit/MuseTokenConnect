@@ -38,7 +38,7 @@
 - 黑白 shadcn 风格，弹窗背景模糊，文案精简
 - 英文优先界面，支持 EN / 中文切换，选择会记住
 - 多仓库快照：一个 token 覆盖多个仓库时每仓库一份独立文件清单快照，Repo files 弹窗顶部标签切换（只同步一个仓库时不显示切换器）
-- 自动验证队列：待验证连接显示「等待 MM 验证」与等待时长，验证通过自动关闭待办
+- 自动验证队列：待验证连接显示「等待 Agent 验证」与等待时长，验证通过自动关闭待办
 - token 健康检查：healthy/invalid/unknown 与上次检查时间；失效降级暂停执行并提示更换
 - 新增连接服务预设（GitHub / OpenRouter / Notion / Stripe / 自建 X-API-Key / 自定义），按平台差异含必需头、权限粒度提示、验证端点建议
 - 测试清单与 CI：见 [TESTING.md](TESTING.md)
@@ -57,7 +57,7 @@ GitHub（2026-12-25）：Fine-grained token 限定单个私有仓库，Bearer，
 
 ## 部署
 
-仓库含完整源码（`space/`，清理版，无个人数据与种子）与字段级规格。把仓库交给你的 Muse Agent，按 [PROJECT.md](PROJECT.md) 第 8 节部署清单与 8.1 验收清单即可部署同款 Space。注意：`@hatch/space-sdk`、`lucide-react` 为 Muse 平台 `file:` 依赖，Muse 之外无法直接安装，详见 [space/README.md](space/README.md)。
+仓库含完整源码（`space/`）与字段级规格。把仓库交给你的 Muse Agent，按 [PROJECT.md](PROJECT.md) 第 8 节部署清单与 8.1 验收清单即可部署同款 Space。注意：`@hatch/space-sdk`、`lucide-react` 为 Muse 平台 `file:` 依赖，Muse 之外无法直接安装，详见 [space/README.md](space/README.md)。
 
 ## 说明
 

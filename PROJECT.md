@@ -22,7 +22,7 @@ muse-token-connect：在 Muse 里用 API Token 连接服务，替代 OAuth 全�
 - Space 没有 API 能写入平台凭证库，token 存储唯一入口是平台认证页（固定模板文案，不可改）
 - Space 自存 token（即使加密）等于自建保险库，密钥与密文同系统，禁止
 - 凭证库不回传 token 任何片段，不展示指纹
-- 分工定版：Space 管元数据与状态，凭证库管 token 密文，Agent 管验证与执行
+- 分工：Space 管元数据与状态，凭证库管 token 密文，Agent 管验证与执行
 
 ## 3. 整体结构
 
@@ -70,7 +70,7 @@ muse-token-connect：在 Muse 里用 API Token 连接服务，替代 OAuth 全�
 - 预览弹窗（只读）：完整元数据、三步进度、验证时间、执行记录、仓库快照；已认证锁定不可编辑
 - 删除弹窗：确认 + 三处清理提示（Space 记录 / Muse 设置解除自定义连接器关联 / 服务方撤销 token）
 - 新建弹窗：服务预设（GitHub / OpenRouter / Notion / Stripe / 自建 X-API-Key / 自定义，按平台差异含必需头、权限粒度提示、验证端点建议，选中自动填充且可改）+ 登记信息表单，不填 token
-- 卡片状态行：待验证显示「等待 MM 验证 · 已等待 X」；token 健康显示健康/失效（失效降级暂停执行并提示更换）与检查时间
+- 卡片状态行：待验证显示「等待 Agent 验证 · 已等待 X」；token 健康显示健康/失效（失效降级暂停执行并提示更换）与检查时间
 - 执行记录时间线：时间、动作、结果、说明；提示句末不加句号
 
 交互与设计：
@@ -117,7 +117,7 @@ token 密文存储与调用注入。用户在平台认证页填 token 一次；A
 
 ### 4.1 新建
 
-用户选服务预设（或自定义）填登记信息保存（不填 token）→ 连接进入自动验证队列（生成 `verify_connection` pending_op，卡片显示「等待 MM 验证」与等待时长）→ Agent 按服务、目标、放置方式生成认证链接同步卡片 → 三步进度停第二步。
+用户选服务预设（或自定义）填登记信息保存（不填 token）→ 连接进入自动验证队列（生成 `verify_connection` pending_op，卡片显示「等待 Agent 验证」与等待时长）→ Agent 按服务、目标、放置方式生成认证链接同步卡片 → 三步进度停第二步。
 
 ### 4.2 认证（只填一次）
 
@@ -311,7 +311,7 @@ GitHub（2026-12-25）：Fine-grained token 限定单个私有仓库，Bearer，
 - [ ] 已认证 GitHub 连接有「查看仓库文件」，未认证或非 GitHub 无此入口
 - [ ] 快照同步后可预览文件清单；多仓库顶部标签切换、单仓库无切换器；仓库 0 文件时只显示一行「仓库为空」
 - [ ] 新增连接选预设自动填充 target/placement/必需头并展示权限粒度与验证端点建议，改字段后变自定义
-- [ ] 登记后生成验证队列待办，卡片显示「等待 MM 验证」与等待时长；验证通过自动关闭待办
+- [ ] 登记后生成验证队列待办，卡片显示「等待 Agent 验证」与等待时长；验证通过自动关闭待办
 - [ ] `reportTokenHealth` invalid 后降级暂停执行并提示更换，healthy 后恢复
 
 官方连接区：
@@ -362,7 +362,7 @@ muse-token-connect/
 ├── docs/
 │   ├── screenshot.png   英文界面截图（顶部区域裁切，连接卡片含个人数据未展示）
 │   └── screenshot.zh-CN.png   中文界面截图（同上）
-└── space/           Muse_Token_Connect 完整源码（清理版）
+└── space/           Muse_Token_Connect 完整源码
     ├── README.md        源码说明：平台依赖与部署方式
     ├── package.json     name muse-token-connect / version 1.0.0 / license MIT
     ├── space.json       Space 元数据（slug 为通用名，部署时平台可分配自己的）
@@ -372,4 +372,4 @@ muse-token-connect/
     └── drizzle/         0001–0007 迁移 + meta/_journal.json（无种子数据）
 ```
 
-说明：`space/` 为清理后的开源版源码，与定版 Space 功能一致；个人连接数据只保留在原 Space 的运行数据库中，不进仓库。`@hatch/space-sdk`、`lucide-react` 为平台 `file:` 依赖，Muse 之外无法直接安装，部署方式见 `space/README.md` 与第 8 节。上传前检查：全包无 token 值、无指纹片段、无个人仓库名/邮箱、无认证链接。
+说明：`space/` 为完整源码，连接数据只存在运行数据库中，不进仓库。`@hatch/space-sdk`、`lucide-react` 为平台 `file:` 依赖，Muse 之外无法直接安装，部署方式见 `space/README.md` 与第 8 节。仓库不含 token 值、指纹片段或认证链接。

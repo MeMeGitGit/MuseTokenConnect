@@ -1,13 +1,13 @@
 // Token Auth 管理：以 Space 为主的 connect 管理操作台，token 只填一次，流程一条线——
 // ① 登记信息：用户在 Space 只填连接信息，不填 token，生成「待认证」记录；
-// ② 填写 token 完成认证：MM 经 setAuthLink 把平台认证链接同步进 Space，用户点
+// ② 填写 token 完成认证：Agent 经 setAuthLink 把平台认证链接同步进 Space，用户点
 //    「填写 token 完成认证」在平台认证页填一次 token，密文直接存平台安全凭证库，
 //    不经过 Space 代码与数据库（Space 没有、也不应有写凭证库的接口）；
-// ③ MM 验证：连接进入待验证（登记/同步链接/更换/验证未通过）时自动生成
-//    verify_connection 待办进入验证队列，页面显示「等待 MM 验证」与等待时长；
-//    MM 用已存 token 实测调用验证，成功后经 markExecutable 同步执行记录、
-//    标记可执行并自动关闭验证待办，之后 MM 可随时直接执行、结果同步回 Space，
-//    用户不用再填 token。验证失败 MM 经 updateConnectionStatus
+// ③ Agent 验证：连接进入待验证（登记/同步链接/更换/验证未通过）时自动生成
+//    verify_connection 待办进入验证队列，页面显示「等待 Agent 验证」与等待时长；
+//    Agent 用已存 token 实测调用验证，成功后经 markExecutable 同步执行记录、
+//    标记可执行并自动关闭验证待办，之后 Agent 可随时直接执行、结果同步回 Space，
+//    用户不用再填 token。验证失败 Agent 经 updateConnectionStatus
 //    标「验证未通过」并同步新链接，用户重新填一次。
 // 验证成功标准（写死，markExecutable / 健康检查 healthy 强制校验证据，
 // 缺证据拒绝标记；详见 PROJECT.md「验证标准」）：
@@ -19,13 +19,13 @@
 //    token 已存储但证据不足（后端未开、端点不存在等）经
 //    markPendingVerification 降级为「已存储 · 待验证」，health=unknown，
 //    不得标已认证、不得让用户重填 token。
-// token 健康检查：MM 实测后经 reportTokenHealth 同步 healthy/invalid/unknown
+// token 健康检查：Agent 实测后经 reportTokenHealth 同步 healthy/invalid/unknown
 // 与检查时间；invalid 时降级暂停可执行并提示更换。
 // 安全边界：Space 绝不接收、绝不保存完整 token 或其片段；只存元数据与执行记录。
 // 已认证（registered）记录可更新名称/权限说明/备注（updateRegisteredConnection），其余锁定只读；
 // 更换 token 经 requestKeyReplacement 回到
 // 待认证，重新走第 ②③ 步。绝不出现无下一步的状态：待认证时卡片明确显示
-// 「待 MM 同步认证链接」或「填写 token 完成认证」主按钮。
+// 「待 Agent 同步认证链接」或「填写 token 完成认证」主按钮。
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { and, asc, desc, eq } from "drizzle-orm";
@@ -54,7 +54,7 @@ const connectionShape = z.object({
   healthStatus: healthSchema,
   lastCheckedAt: z.string().nullable(),
   // 进入验证队列的时间（pending verify 待办的创建时间）；不在队列中为 null，
-  // 页面据此显示「等待 MM 验证」时长。
+  // 页面据此显示「等待 Agent 验证」时长。
   pendingVerifySince: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -112,14 +112,14 @@ async function addRecord(
 }
 
 /**
- * MM 专用动作（同步认证链接/标记可执行/同步执行结果）的权限：
+ * Agent 专用动作（同步认证链接/标记可执行/同步执行结果）的权限：
  * 页面调用必带已验证 viewer——协作者/访客（isOwner=false）一律拒绝；
  * 本人（isOwner=true）放行。无 viewer 的调用来自本人 Muse 的 agent 通道
- * （chat/任务回调），同样放行，MM 经此同步链接与执行结果。
+ * （chat/任务回调），同样放行，Agent 经此同步链接与执行结果。
  */
 function requireOwner(ctx: Ctx) {
   if (ctx.viewer && !ctx.viewer.isOwner) {
-    throw new Error("这个操作只能由 Space 本人或 MM 执行");
+    throw new Error("这个操作只能由 Space 本人或 Agent 执行");
   }
 }
 
@@ -199,7 +199,7 @@ function requireVerificationEvidence(note: string) {
 
 /**
  * 自动验证队列：连接进入待验证状态时生成一条 verify_connection 待办，
- * MM 经 listPendingOps 读取处理；已有待处理验证待办时不重复生成，
+ * Agent 经 listPendingOps 读取处理；已有待处理验证待办时不重复生成，
  * 等待时长从首次进入队列起算。验证通过（markExecutable）自动关闭。
  */
 async function ensureVerifyOp(ctx: Ctx, connection: ConnectionRow) {
@@ -487,7 +487,7 @@ async function upsertRepoSnapshot(
     result: "success",
     note:
       args.note ||
-      `MM 已用已存 token 直接执行查看仓库文件：仓库 ${args.repo}，默认分支 ${args.defaultBranch || "—"}，共 ${fileCount} 个文件${args.truncated ? "（清单过长已被截断）" : ""}，清单快照已同步到 Space`,
+      `Agent 已用已存 token 直接执行查看仓库文件：仓库 ${args.repo}，默认分支 ${args.defaultBranch || "—"}，共 ${fileCount} 个文件${args.truncated ? "（清单过长已被截断）" : ""}，清单快照已同步到 Space`,
   });
   return snapshotId;
 }
@@ -527,7 +527,7 @@ const officialConnectionInput = z.object({
   connectedDate: z
     .string()
     .trim()
-    .regex(/^(\d{4}-\d{2}-\d{2})?$/, "连接日期格式应为 YYYY-MM-DD")
+    .regex(/^(\d{4}-\d{2}-\d{2})?$/, "连接日期格式应为 YYYY-Agent-DD")
     .default(""),
 });
 
@@ -603,7 +603,7 @@ export const Actions = {
 
   createConnection: defineAction({
     description:
-      "登记信息（第 1 步）：只登记连接信息、不填 token，生成「待认证」记录；之后 MM 同步认证链接，用户在平台认证页填一次 token 完成认证。",
+      "登记信息（第 1 步）：只登记连接信息、不填 token，生成「待认证」记录；之后 Agent 同步认证链接，用户在平台认证页填一次 token 完成认证。",
     request: z.object({
       name: z.string().trim().min(1, "请填写名称").max(80),
       service: z.string().trim().min(1, "请填写服务").max(60),
@@ -645,7 +645,7 @@ export const Actions = {
         connectionName: inserted.name,
         opType: "registration",
         result: "pending",
-        note: "已登记，等待 MM 同步认证链接",
+        note: "已登记，等待 Agent 同步认证链接",
       });
       ctx.invalidateQueries();
       return { id: inserted.id };
@@ -695,7 +695,7 @@ export const Actions = {
 
   syncConnectionInfo: defineAction({
     description:
-      "供 MM 同步一条连接的展示信息（名称、关联项目、备注、权限说明），已认证连接也可用；改名会同步到该连接的执行记录与仓库快照，replaceKeyWording 为真时把历史记录说明中的 key 措辞统一改为 token，closeHistoricalCreateOps 为真时关闭历史残留的登记待办（不改变连接状态）。",
+      "供 Agent 同步一条连接的展示信息（名称、关联项目、备注、权限说明），已认证连接也可用；改名会同步到该连接的执行记录与仓库快照，replaceKeyWording 为真时把历史记录说明中的 key 措辞统一改为 token，closeHistoricalCreateOps 为真时关闭历史残留的登记待办（不改变连接状态）。",
     request: z.object({
       id: z.number().int().positive(),
       name: z.string().trim().min(1, "请填写名称").max(80).optional(),
@@ -785,7 +785,7 @@ export const Actions = {
           connectionName: nextName,
           opType: "business",
           result: "success",
-          note: args.recordNote || "MM 已同步连接信息",
+          note: args.recordNote || "Agent 已同步连接信息",
         });
       }
       ctx.invalidateQueries();
@@ -851,7 +851,7 @@ export const Actions = {
   }),
 
   deleteConnection: defineAction({
-    description: "在 Space 内删除一条连接记录，生成待 MM 执行操作（跟进 Muse 设置解除自定义连接器关联 + 服务方撤销 token，三处清干净才彻底失效），并记执行记录。",
+    description: "在 Space 内删除一条连接记录，生成待 Agent 执行操作（跟进 Muse 设置解除自定义连接器关联 + 服务方撤销 token，三处清干净才彻底失效），并记执行记录。",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.boolean(), opId: z.number() }),
     async handler(ctx, args) {
@@ -865,7 +865,7 @@ export const Actions = {
       await db.delete(schema.pendingOps).where(eq(schema.pendingOps.connectionId, row.id));
       await db.delete(schema.repoSnapshots).where(eq(schema.repoSnapshots.connectionId, row.id));
       await db.delete(schema.connections).where(eq(schema.connections.id, row.id));
-      // 生成待 MM 执行操作：跟进确认 Muse 设置解除关联 + 服务方撤销 token，
+      // 生成待 Agent 执行操作：跟进确认 Muse 设置解除关联 + 服务方撤销 token，
       // 三处（Space 记录 / Muse 关联 / 服务方 token）清干净才彻底失效。
       const [op] = await db
         .insert(schema.pendingOps)
@@ -886,7 +886,7 @@ export const Actions = {
         connectionName: row.name,
         opType: "delete",
         result: "pending",
-        note: "已删除 Space 记录，待 MM 跟进：Muse 设置解除关联 + 服务方撤销 token",
+        note: "已删除 Space 记录，待 Agent 跟进：Muse 设置解除关联 + 服务方撤销 token",
       });
       ctx.invalidateQueries();
       return { ok: true, opId: op?.id ?? 0 };
@@ -895,7 +895,7 @@ export const Actions = {
 
   setAuthLink: defineAction({
     description:
-      "供 MM 把平台认证链接同步进 Space（第 2 步）：用户点卡片上的「填写 token 完成认证」打开它填一次 token，密文直接存平台安全凭证库；传空字符串可清除链接。",
+      "供 Agent 把平台认证链接同步进 Space（第 2 步）：用户点卡片上的「填写 token 完成认证」打开它填一次 token，密文直接存平台安全凭证库；传空字符串可清除链接。",
     request: z.object({
       id: z.number().int().positive(),
       authLink: z.string().trim().max(2000).default(""),
@@ -953,7 +953,7 @@ export const Actions = {
           connectionName: row.name,
           opType: "registration",
           result: "pending",
-          note: "MM 已同步认证链接：点「填写 token 完成认证」填一次 token",
+          note: "Agent 已同步认证链接：点「填写 token 完成认证」填一次 token",
         });
       }
       ctx.invalidateQueries();
@@ -963,7 +963,7 @@ export const Actions = {
 
   markExecutable: defineAction({
     description:
-      "供 MM 在用户填 token 完成认证后，用已存 token 按验证成功标准实测通过时调用（第 3 步）：1 调用预设验证端点（非网站首页）；2 响应为 JSON 非 HTML 网页（首页 200 不算成功）；3 身份/权限与登记一致。note 必须包含验证证据（端点/状态/格式 JSON/身份核对），缺证据拒绝标记。成功后同步执行记录，标记「已认证」并清空认证链接；证据不足（如后端未开）改用 markPendingVerification 降级待验证。",
+      "供 Agent 在用户填 token 完成认证后，用已存 token 按验证成功标准实测通过时调用（第 3 步）：1 调用预设验证端点（非网站首页）；2 响应为 JSON 非 HTML 网页（首页 200 不算成功）；3 身份/权限与登记一致。note 必须包含验证证据（端点/状态/格式 JSON/身份核对），缺证据拒绝标记。成功后同步执行记录，标记「已认证」并清空认证链接；证据不足（如后端未开）改用 markPendingVerification 降级待验证。",
     request: z.object({
       id: z.number().int().positive(),
       note: z.string().trim().max(1000).default(""),
@@ -989,7 +989,7 @@ export const Actions = {
         row.healthStatus === "healthy" &&
         (await isDuplicateReport(ctx, row.id, "verify", "success", args.note))
       ) {
-        await closeVerifyOps(ctx, row.id, "MM 按验证成功标准实测通过，已标记可执行");
+        await closeVerifyOps(ctx, row.id, "Agent 按验证成功标准实测通过，已标记可执行");
         ctx.invalidateQueries();
         return { ok: true };
       }
@@ -1002,7 +1002,7 @@ export const Actions = {
         healthStatus: "healthy",
         lastCheckedAt: now,
       });
-      await closeVerifyOps(ctx, row.id, "MM 按验证成功标准实测通过，已标记可执行");
+      await closeVerifyOps(ctx, row.id, "Agent 按验证成功标准实测通过，已标记可执行");
       await addRecord(ctx, {
         connectionId: row.id,
         connectionName: row.name,
@@ -1017,7 +1017,7 @@ export const Actions = {
 
   markPendingVerification: defineAction({
     description:
-      "供 MM 降级一条连接为待验证：token 已存储但验证证据不足（后端未开、验证端点不存在、只拿到网站首页 200 等），或此前误标已认证需要纠正时调用。暂停可执行、health 置 unknown、重新进入验证队列，页面显示「已存储 · 待验证」；不让用户重填 token。等服务可验证且三条标准全过后，再经 markExecutable（带证据）标记已认证。",
+      "供 Agent 降级一条连接为待验证：token 已存储但验证证据不足（后端未开、验证端点不存在、只拿到网站首页 200 等），或此前误标已认证需要纠正时调用。暂停可执行、health 置 unknown、重新进入验证队列，页面显示「已存储 · 待验证」；不让用户重填 token。等服务可验证且三条标准全过后，再经 markExecutable（带证据）标记已认证。",
     request: z.object({
       id: z.number().int().positive(),
       tokenStored: z.boolean().default(true),
@@ -1076,7 +1076,7 @@ export const Actions = {
 
   requestKeyReplacement: defineAction({
     description:
-      "发起更换 token：把已认证连接重置为待认证（清除可执行标记与认证链接）并记执行记录；之后 MM 同步新认证链接，用户在平台认证页填一次新 token，MM 验证通过后恢复可执行。",
+      "发起更换 token：把已认证连接重置为待认证（清除可执行标记与认证链接）并记执行记录；之后 Agent 同步新认证链接，用户在平台认证页填一次新 token，Agent 验证通过后恢复可执行。",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
@@ -1110,7 +1110,7 @@ export const Actions = {
         connectionName: row.name,
         opType: "rotate",
         result: "pending",
-        note: "已发起更换 token，等待 MM 同步新认证链接",
+        note: "已发起更换 token，等待 Agent 同步新认证链接",
       });
       ctx.invalidateQueries();
       return { ok: true };
@@ -1119,7 +1119,7 @@ export const Actions = {
 
   saveRepoSnapshot: defineAction({
     description:
-      "供 MM 执行「查看仓库文件」后把一个仓库的文件清单快照同步回 Space（MM 用已存 token 直接调用，用户不用填 token）；按连接+仓库 upsert，一个 token 覆盖多个仓库时每个仓库一份独立快照、互不覆盖；只含清单，不含 token。",
+      "供 Agent 执行「查看仓库文件」后把一个仓库的文件清单快照同步回 Space（Agent 用已存 token 直接调用，用户不用填 token）；按连接+仓库 upsert，一个 token 覆盖多个仓库时每个仓库一份独立快照、互不覆盖；只含清单，不含 token。",
     request: z.object({
       connectionId: z.number().int().positive(),
       ...repoSnapshotInput.shape,
@@ -1136,7 +1136,7 @@ export const Actions = {
 
   saveRepoSnapshots: defineAction({
     description:
-      "供 MM 一次把多个仓库的文件清单快照同步回 Space（每个仓库按连接+仓库 upsert、独立保存）；只含清单，不含 token。",
+      "供 Agent 一次把多个仓库的文件清单快照同步回 Space（每个仓库按连接+仓库 upsert、独立保存）；只含清单，不含 token。",
     request: z.object({
       connectionId: z.number().int().positive(),
       snapshots: z.array(repoSnapshotInput).min(1).max(50),
@@ -1230,7 +1230,7 @@ export const Actions = {
 
   syncOfficialConnection: defineAction({
     description:
-      "供 MM 核实官方连接已成功连接后同步进 Space 只读展示（按名称新增或更新）；未成功连接的不要同步，断开后用 removeOfficialConnection 移除。",
+      "供 Agent 核实官方连接已成功连接后同步进 Space 只读展示（按名称新增或更新）；未成功连接的不要同步，断开后用 removeOfficialConnection 移除。",
     request: officialConnectionInput,
     response: z.object({ ok: z.boolean(), id: z.number() }),
     async handler(ctx, args) {
@@ -1243,7 +1243,7 @@ export const Actions = {
 
   syncOfficialConnections: defineAction({
     description:
-      "供 MM 一次同步多条已成功连接的官方连接进 Space 只读展示（按名称新增或更新）；未成功连接的不要同步。",
+      "供 Agent 一次同步多条已成功连接的官方连接进 Space 只读展示（按名称新增或更新）；未成功连接的不要同步。",
     request: z.object({
       connections: z.array(officialConnectionInput).min(1).max(50),
     }),
@@ -1263,7 +1263,7 @@ export const Actions = {
   }),
 
   removeOfficialConnection: defineAction({
-    description: "供 MM 在官方连接已断开后，把它从 Space 只读区移除（按名称）。",
+    description: "供 Agent 在官方连接已断开后，把它从 Space 只读区移除（按名称）。",
     request: z.object({ name: z.string().trim().min(1).max(80) }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
@@ -1316,7 +1316,7 @@ export const Actions = {
   }),
 
   listPendingOps: defineAction({
-    description: "供 MM 读取待执行操作：自动验证队列（verify_connection，连接待验证时生成）与删除跟进项（确认 Muse 设置解除关联 + 服务方撤销 token）；验证成功经 markExecutable 自动关闭验证待办，其余处理完经 completeOp 回写。",
+    description: "供 Agent 读取待执行操作：自动验证队列（verify_connection，连接待验证时生成）与删除跟进项（确认 Muse 设置解除关联 + 服务方撤销 token）；验证成功经 markExecutable 自动关闭验证待办，其余处理完经 completeOp 回写。",
     request: z.object({}),
     response: z.object({
       ops: z.array(
@@ -1352,7 +1352,7 @@ export const Actions = {
   }),
 
   completeOp: defineAction({
-    description: "供 MM 回写待执行操作的结果并记一条执行记录（如删除后三处解除已确认完成）。",
+    description: "供 Agent 回写待执行操作的结果并记一条执行记录（如删除后三处解除已确认完成）。",
     request: z.object({
       opId: z.number().int().positive(),
       result: z.enum(["success", "failed"]),
@@ -1371,7 +1371,7 @@ export const Actions = {
       if (op.status !== "pending") throw new Error("这条操作已处理过，不重复执行");
       if (args.connectionStatus === "registered") {
         throw new Error(
-          "已认证状态只能经 markExecutable 进入（MM 按验证成功标准实测通过并在 note 写明验证证据后标记）",
+          "已认证状态只能经 markExecutable 进入（Agent 按验证成功标准实测通过并在 note 写明验证证据后标记）",
         );
       }
       if (op.type === "verify_connection" && args.result === "success") {
@@ -1459,14 +1459,14 @@ export const Actions = {
           args.note ||
           (op.type === "create_key_connection"
             ? args.result === "success"
-              ? "MM 已完成登记处理"
+              ? "Agent 已完成登记处理"
               : "登记处理失败"
             : op.type === "verify_connection"
               ? args.result === "success"
-                ? "MM 已完成验证处理"
+                ? "Agent 已完成验证处理"
                 : "验证处理失败"
               : args.result === "success"
-                ? "MM 已完成删除处理；token 失效以服务方撤销为准"
+                ? "Agent 已完成删除处理；token 失效以服务方撤销为准"
                 : "删除处理失败"),
       });
       ctx.invalidateQueries();
@@ -1475,7 +1475,7 @@ export const Actions = {
   }),
 
   addExecutionRecord: defineAction({
-    description: "供 MM 同步一条 token 执行记录（登记/验证调用/业务调用/更换/撤销/删除）到时间线。",
+    description: "供 Agent 同步一条 token 执行记录（登记/验证调用/业务调用/更换/撤销/删除）到时间线。",
     request: z.object({
       connectionId: z.number().int().positive().nullable().default(null),
       connectionName: z.string().trim().min(1).max(120),
@@ -1532,7 +1532,7 @@ export const Actions = {
 
   reportTokenHealth: defineAction({
     description:
-      "供 MM 健康检查后同步 token 健康状态（healthy/invalid/unknown）与检查时间：invalid 时降级暂停可执行、页面提示更换并重新进入验证队列；healthy 须按验证成功标准实测（验证端点 + JSON 响应 + 身份/权限核对），note 必须包含验证证据、缺证据拒绝，且仅此前已验证过的恢复可执行；证据不足报 unknown，不要报 healthy。只记状态，不含 token。",
+      "供 Agent 健康检查后同步 token 健康状态（healthy/invalid/unknown）与检查时间：invalid 时降级暂停可执行、页面提示更换并重新进入验证队列；healthy 须按验证成功标准实测（验证端点 + JSON 响应 + 身份/权限核对），note 必须包含验证证据、缺证据拒绝，且仅此前已验证过的恢复可执行；证据不足报 unknown，不要报 healthy。只记状态，不含 token。",
     request: z.object({
       id: z.number().int().positive(),
       health: healthSchema,
@@ -1586,10 +1586,10 @@ export const Actions = {
       const healthNote =
         args.note ||
         (args.health === "healthy"
-          ? "MM 健康检查通过，token 可用"
+          ? "Agent 健康检查通过，token 可用"
           : args.health === "invalid"
-            ? "MM 健康检查发现 token 已失效，已降级暂停执行，请更换 token"
-            : "MM 健康检查未能确认 token 状态");
+            ? "Agent 健康检查发现 token 已失效，已降级暂停执行，请更换 token"
+            : "Agent 健康检查未能确认 token 状态");
       const healthResult =
         args.health === "healthy"
           ? ("success" as const)
@@ -1618,7 +1618,7 @@ export const Actions = {
 
   updateConnectionStatus: defineAction({
     description:
-      "供 MM 更新一条连接的状态（待认证/验证未通过/待删除），并记一条执行记录；已认证只能经 markExecutable 进入，本动作传 registered 会被拒绝；token 确实无效时标 invalid 并经 setAuthLink 同步新链接让用户重新填一次；token 已存储但证据不足（后端未开等）不要用本动作，改用 markPendingVerification 降级待验证。UI 不暴露本动作。",
+      "供 Agent 更新一条连接的状态（待认证/验证未通过/待删除），并记一条执行记录；已认证只能经 markExecutable 进入，本动作传 registered 会被拒绝；token 确实无效时标 invalid 并经 setAuthLink 同步新链接让用户重新填一次；token 已存储但证据不足（后端未开等）不要用本动作，改用 markPendingVerification 降级待验证。UI 不暴露本动作。",
     request: z.object({
       id: z.number().int().positive(),
       status: statusSchema,
@@ -1635,7 +1635,7 @@ export const Actions = {
       if (!row) throw new Error("这条连接记录不存在，可能已被删除");
       if (args.status === "registered") {
         throw new Error(
-          "已认证状态只能经 markExecutable 进入（MM 按验证成功标准实测通过并在 note 写明验证证据后标记）",
+          "已认证状态只能经 markExecutable 进入（Agent 按验证成功标准实测通过并在 note 写明验证证据后标记）",
         );
       }
       if (
@@ -1643,7 +1643,7 @@ export const Actions = {
         row.executable === 0 &&
         (args.status !== "invalid" || row.healthStatus === "invalid")
       ) {
-        // 重复标记同一状态：幂等返回。尤其 invalid 后 MM 已同步新认证链接时，
+        // 重复标记同一状态：幂等返回。尤其 invalid 后 Agent 已同步新认证链接时，
         // 重复调用不能把新链接清掉、也不能重复记记录。
         if (args.status !== "pending_delete") await ensureVerifyOp(ctx, row);
         ctx.invalidateQueries();

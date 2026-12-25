@@ -36,7 +36,7 @@ the action, input sketch, and expected result.
 - [ ] `createConnection` (name/service/target/placement) → `{id}`; connection
       is `pending_registration`; a `verify_connection` op appears in
       `listPendingOps`; `listConnections` shows `pendingVerifySince` and the
-      card reads "Waiting for MM verification · waiting …"
+      card reads "Waiting for Agent verification · waiting …"
 - [ ] `setAuthLink` with a non-https or non-allowlisted URL → rejected;
       with an allowlisted platform URL → card shows the authenticate button;
       empty string clears the link
@@ -124,7 +124,7 @@ Space 在 Muse 内运行，`@hatch/space-sdk` 与 `lucide-react` 是平台提供
 - [ ] `createConnection`（名称/服务/目标/放置方式）→ `{id}`；状态
       `pending_registration`；`listPendingOps` 出现 `verify_connection`
       待办；`listConnections` 带 `pendingVerifySince`，卡片显示
-      「等待 MM 验证 · 已等待 …」
+      「等待 Agent 验证 · 已等待 …」
 - [ ] `setAuthLink` 传非 https 或非白名单域名 → 被拒绝；白名单平台链接
       → 卡片出现认证按钮；空字符串清除链接
 - [ ] 验证前对验证待办 `completeOp` success → 被拒绝（须走
