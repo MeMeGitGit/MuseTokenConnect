@@ -77,6 +77,20 @@ GitHub (2026-12-25): a fine-grained token scoped to a single private repository,
 
 Full specification, data model, actions, and agent deployment checklist: [PROJECT.md](PROJECT.md). Hand it to your Muse agent to build the same Space. Source is in [`space/`](space/).
 
+## FAQ
+
+### Where is my token stored, and can the agent see it?
+
+Only in the platform credential vault. The Space stores no token, and the agent never sees the value: the system injects it at call time, only on approved requests to the registered host.
+
+### How do I rotate or replace a token?
+
+Use the replace flow on the connection card. The connection returns to pending authentication; enter the new token once on the platform auth page, and the agent re-verifies it with a real API call before execution resumes. Revoke the old token at the provider. If a health check finds the token invalid, execution is paused and the card prompts you to replace it.
+
+### How do I tell connections apart if no fingerprint is shown?
+
+The vault returns no token fragments, so the Space shows no first/last fingerprint. Identify a connection by its name, service, target, and permission note instead; give each connection a distinct name (for example `GitHub-repo-readonly`) so it is easy to recognise.
+
 ## Notes
 
 A lightweight template and flow reference; no long-term maintenance promised. Forks welcome. MIT License.
