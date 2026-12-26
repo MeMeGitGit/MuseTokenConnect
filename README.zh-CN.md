@@ -59,6 +59,20 @@ GitHub（2026-12-25）：Fine-grained token 限定单个私有仓库，Bearer，
 
 仓库含完整源码（`space/`）与字段级规格。把仓库交给你的 Muse Agent，按 [PROJECT.md](PROJECT.md) 第 8 节部署清单与 8.1 验收清单即可部署同款 Space。注意：`@hatch/space-sdk`、`lucide-react` 为 Muse 平台 `file:` 依赖，Muse 之外无法直接安装，详见 [space/README.md](space/README.md)。
 
+## 常见问题
+
+### token 存在哪里，Agent 能看到吗？
+
+只存在平台安全凭证库里。Space 不存 token，Agent 也永远看不到 token 值：调用时由系统注入，且只用于已登记目标的获批请求。
+
+### 轮换或更换 token 麻烦吗？
+
+不麻烦。在连接卡片走更换流程，连接回到待认证状态；在平台认证页填一次新 token，Agent 会用真实 API 调用重新验证，通过后恢复执行。旧 token 记得在服务方撤销。健康检查发现 token 失效时，执行会暂停并在卡片提示更换。
+
+### 不展示首尾指纹，怎么认哪条连接是哪把 key？
+
+凭证库不回传 token 片段，所以 Space 不展示首尾指纹。靠连接名称、服务、目标地址和权限说明来辨认；建议每条连接起一个区分度高的名字（例如 `GitHub-仓库只读`），一眼就能认出。
+
 ## 说明
 
 轻量模板 + 流程范例，不承诺长期维护，欢迎 fork。MIT 许可证，见 [LICENSE](LICENSE)。
